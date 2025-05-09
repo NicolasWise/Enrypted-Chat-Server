@@ -47,7 +47,7 @@ def main():
     except socket.timeout:
         print("No response from server. Exiting.")
         return
-    
+    '''Create thread to keep pinging the server.'''
     def ping():
         while True:
             time.sleep(30)
@@ -56,6 +56,7 @@ def main():
                 sock.sendto(Codec.encode(ping_msg), server_address)
     threading.Thread(target=ping, daemon=True).start()
 
+    '''Basic command line UI, No synchronisation implemented yet'''
     while True:
         print_menu()
         choice = input("Select an action: ").strip()
