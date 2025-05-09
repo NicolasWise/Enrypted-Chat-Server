@@ -25,14 +25,16 @@ class ResponseHandler:
         }
 
     def handle(self, data):
+        '''Decodes data sent from the server'''
         decoded = Codec.decode(data)
+        '''Error Checking'''
         if not decoded:
             print('Received invalid message')
             return
         
         response_type = decoded.get('response_type')
 
-        response_handle = data.get('response_handle')
+        response_handle = decoded.get('response_handle')
         if response_handle is None:
             print("Unsolicited Message")
 

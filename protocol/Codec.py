@@ -1,6 +1,8 @@
 import msgpack
 
 class Codec:
+    '''Decoded -> bytes
+        Encoded -> Dict'''
     @staticmethod
     def encode(message_dict: dict) -> bytes:
         try:
