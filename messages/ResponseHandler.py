@@ -6,6 +6,7 @@ class ResponseHandler:
         self.username = None
         self.response_handlers = {
             22: self.handle_CONNECT_or_DISCONNECT,
+            
         }
 
     def handle(self, data):
