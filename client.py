@@ -1,9 +1,13 @@
 import socket
 import threading
 import time
+import asyncio
 from messages.MessageBuilder import MessageBuilder
 from messages.ResponseHandler import ResponseHandler
 from protocol.Codec import Codec
+
+    
+
 
 def print_menu():
     print("\n--- Chat Actions ---")
@@ -24,7 +28,7 @@ def main():
     '''Build MessageBuilder and Response Handler'''
     builder = MessageBuilder()
     handler = ResponseHandler()
-    '''Create socket and initialise server address.'''
+    '''Create datagram socket and initialise server address.'''
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     server_address = (('csc4026z.link', 51825))
     sock.settimeout(5.0)
@@ -32,12 +36,12 @@ def main():
     '''Connect to server'''
     connect_msg = builder.CONNECT_request()
     sock.sendto(Codec.encode(connect_msg), server_address)
-    '''handle the response form the server.'''
+    '''handle the connection response form the server.'''
     try:
-        data, _ = sock.recvfrom(4096)
+        data, address = sock.recvfrom(4096)
         '''The handler decodes the data and passes it 
-            to the handler method
-            Passing !decoded data'''
+            to the handler method.
+            Passing !decoded data in the form of bytes'''
         handler.handle(data)
         if handler.session:
             builder.setSession(handler.session)

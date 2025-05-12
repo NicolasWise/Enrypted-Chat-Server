@@ -1,5 +1,5 @@
 import random
-
+'''Class responsble for all possible messages from the client to the server.'''
 class MessageBuilder:
     def __init__(self):
         self.session = None
@@ -92,6 +92,7 @@ class MessageBuilder:
             'request_handle': random.randint(0, 2**32-1),
             'offset': offset
         }
+        # Channel name is optional
         if channel_name is not None:
             req['channel'] = channel_name
         return req
