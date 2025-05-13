@@ -142,8 +142,7 @@ def create_initiation_message():
     handshake_hash = Hash(handshake_hash + msg_timestamp)
 
 
-
-    import socket
+import socket
 
 def send_initiation_to_server():
     message = create_initiation_message()
@@ -168,13 +167,31 @@ def send_initiation_to_server():
     finally:
         sock.close()
 
+def compute_mac1(server_public_key: bytes, message_core: bytes) -> bytes:
+    """
+    Computes MAC1 using the WireGuard spec:
+        MAC1 = MAC(Hash("mac1----" || server_public_key), message_core)
+
+    This version is styled to match your current method naming and layout.
+    """
+    # Step 1: Use the correct UTF-8 label "mac1----" (8 bytes)
+    label = b"mac1----"
+
+    # Step 2: Compute the MAC key using BLAKE2s
+    mac1_key = hashlib.blake2s(label + server_public_key, digest_size=32).digest()
+
+    # Step 3: Compute the actual MAC1 using BLAKE2s keyed MAC (digest_size=16)
+    mac1 = hashlib.blake2s(message_core, key=mac1_key, digest_size=16).digest()
+
+    return mac1
+
 def create_test_initiation_message():
     # === Static keys from worked example ===
     #client_private_key = bytes.fromhex("9978936550ddb768d5644ac7a57e83bd58044de23915e2f1e8d856466b30f8a1")
     #server_public_key = bytes.fromhex("662c5ec04362f39337bf114222ed130b9fe7af3b94b0c013e194dd85cf010b43") # wrong
     client_private_key = b'\x99x\x93eP\xdd\xb7h\xd5dJ\xc7\xa5~\x83\xbdX\x04M\xe29\x15\xe2\xf1\xe8\xd8VFk0\xf8\xa1'
     server_public_key = b'f,^\xc0Cb\xf3\x937\xbf\x11\x14"\xed\x13\x0b\x9f\xe7\xaf;\x94\xb0p\x13\xe1\x94\xdd\x85\xcf\x01\x0bC'
-
+    
     # === Fixed ephemeral keys from paper ===
     ephemeral_private = bytes.fromhex("ac03186230c4f7d42aa72d8126fbc7b3504730aea4793090e2e4e2a0675c83b6")
     ephemeral_public  = bytes.fromhex("b113b4d30052278b80d1ccc8581b59662834ce26d056de97ffba3224759be347") # correct
@@ -235,7 +252,7 @@ def create_test_initiation_message():
     print("handshake_hash_5:", handshake_hash)
 
     # Step 9: Build final message
-    sender_index = struct.pack(">I", 4001697114)  # 0x5a0d85ee
+    sender_index = bytes.fromhex("5a0d85ee")
     message_core = (
         b'\x01' + b'\x00\x00\x00' +
         sender_index +
@@ -247,25 +264,22 @@ def create_test_initiation_message():
     print("core: ", message_core) # correct
     print("message_core length:", len(message_core)) # correct
    # Step 12: MAC1 (only, no mac2 as per brief)
-    mac1_key = Hash(b"mac1----" + server_public_key)
-    print(mac1_key)
+    label_mac1 = b"mac1----"
+     # Step 2: Compute the 32-byte hash key: Hash(label || server_pub)
+    mac1_key = hashlib.blake2s(label_mac1 + server_public_key, digest_size=32).digest()
+    # Step 3: Compute the MAC over the message_core using BLAKE2s with 16-byte output
+    mac1 = hashlib.blake2s(message_core, key=mac1_key, digest_size=16).digest()
+    # print("mac ", mac1_key)
+    #mac1 = Mac(Hash("mac1----" || server_public_key), message_core)
 
-    label = b"mac1----"
-    server_pub = bytes.fromhex("662c5ec04362f39337bf114222ed130b9fe7af3b94b0c013e194dd85cf010b43")
-    mac1_key = hashlib.blake2s(label + server_pub, digest_size=32).digest()
-    print(mac1_key)
-    
-    print("mac ", mac1_key)
-    mac1 = Mac(mac1_key, message_core)
 
-    # Append MAC1 to the message
-    final_msg = message_core + mac1
-
+    server_public_key = b'f,^\xc0Cb\xf3\x937\xbf\x11\x14"\xed\x13\x0b\x9f\xe7\xaf;\x94\xb0p\x13\xe1\x94\xdd\x85\xcf\x01\x0bC'
+    mac1 = compute_mac1(server_public_key, message_core)
+   
     print("mac1 == ", mac1)
-    print("final_msg == ", final_msg)
-
-
-
+    print("mac1 (hex) == ", mac1.hex())
+    b'/\x1a\x0b\xedH\xbb\xe63\xe8?\xa2bvX\x84\xb3'
 
 print(create_test_initiation_message())
 # msg = create_initiation_message()
+
