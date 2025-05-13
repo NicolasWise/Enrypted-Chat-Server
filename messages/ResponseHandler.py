@@ -47,7 +47,6 @@ class ResponseHandler:
             print("Unhandled response type", response_type, decoded)
 
 
-    
     def handle_CONNECT_or_DISCONNECT(self, data):
         self.session = data['session']
         self.username = data.get('username',self.username)

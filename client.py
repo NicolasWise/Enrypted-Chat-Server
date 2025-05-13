@@ -7,8 +7,6 @@ from messages.ResponseHandler import ResponseHandler
 from protocol.Codec import Codec
 
     
-
-
 def print_menu():
     print("\n--- Chat Actions ---")
     print("1. Set Username")

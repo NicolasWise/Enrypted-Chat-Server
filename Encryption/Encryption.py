@@ -21,8 +21,6 @@ def DH_Generate():
     private_key = nacl.public.PrivateKey.generate()
     return (private_key._private_key, private_key.public_key._public_key)
 
-
-
 def AEAD_encrypt(key: bytes, nonce: bytes, plaintext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
     return cipher.encrypt(nonce=nonce, data=plaintext, associated_data=aad)
