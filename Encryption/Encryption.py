@@ -9,8 +9,10 @@ import struct
 import time
 import nacl.public
 import math
+import socket
 
 getcontext().prec = 30
+
 
 # === Crypto Primitives ===
 
@@ -141,31 +143,26 @@ def create_initiation_message():
     )
     handshake_hash = Hash(handshake_hash + msg_timestamp)
 
-
-import socket
-
-def send_initiation_to_server():
-    message = create_initiation_message()
+def send_initiation_to_server(initiation_message):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(5)
-
-    SERVER_ADDR = ("csc4026z.link", 51820)  # Example port, check assignment for actual port
+    SERVER_ADDR = ("csc4026z.link", 51820)
 
     try:
         print("Sending initiation message...")
-        sock.sendto(message, SERVER_ADDR)
+        sock.sendto(initiation_message, SERVER_ADDR)
 
-        print("Waiting for response...")
+        print(" Waiting for response...")
         response, addr = sock.recvfrom(1024)
         print("Received response from", addr)
-        print("Hex dump:", response.hex())
-
         return response
 
     except socket.timeout:
-        print("No response — possible error in message formatting or MAC1.")
+        print(" No response — check message formatting or MAC1.")
+        return None
     finally:
         sock.close()
+
 
 def compute_mac1(server_public_key: bytes, message_core: bytes) -> bytes:
     """
@@ -204,82 +201,72 @@ def create_test_initiation_message():
     construction = b"Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"
     identifier = b"WireGuard v1 zx2c4 Jason@zx2c4.com"
 
-    chain_key = Hash(construction)
-    print("chain_key:", chain_key)  # Should match the paper
-
-    handshake_hash = Hash(chain_key + identifier)
-    print("handshake_hash_1:", handshake_hash)
-
-    handshake_hash = Hash(handshake_hash + server_public_key)
-    print("handshake_hash_2:", handshake_hash)
-
+    chain_key = Hash(construction)  # Should match the paper
+    handshake_hash = Hash(chain_key + identifier) # hash 1
+    handshake_hash = Hash(handshake_hash + server_public_key) # hash 2
     chain_key = Kdf1(chain_key, ephemeral_public)
-    print("chain_key after KDF1:", chain_key)
-
-    handshake_hash = Hash(handshake_hash + ephemeral_public)
-    print("handshake_hash_3:", handshake_hash)
-
-    # Step 5: DH(ephemeral_private, server_static_pub)
-    shared_secret1 = DH(ephemeral_private, server_public_key)
+    handshake_hash = Hash(handshake_hash + ephemeral_public) # hash 3
+    shared_secret1 = DH(ephemeral_private, server_public_key) # DH(ephemeral_private, server_static_pub)
     chain_key, key1 = Kdf2(chain_key, shared_secret1)
-    print("shared_secret1:", shared_secret1)
-    print("chain_key after DH1:", chain_key)
-    print("key1:", key1)
 
     # Step 6: AEAD encrypt client static pub key
     client_public_key = nacl.bindings.crypto_scalarmult_base(client_private_key)
     msg_static = AEAD_encrypt(key1, b'\x00'*12, client_public_key, handshake_hash)
-    print("msg_static:")
 
-    handshake_hash = Hash(handshake_hash + msg_static)
-    print("handshake_hash_4:",handshake_hash)
-
-    # Step 7: DH(client_private, server_public)
+    handshake_hash = Hash(handshake_hash + msg_static) # hash 4
     shared_secret2 = DH(client_private_key, server_public_key)
     chain_key, key2 = Kdf2(chain_key, shared_secret2)
-    print("shared_secret2:", shared_secret2)
-    print("chain_key after DH2:", chain_key)
-    print("key2:", key2)
 
     # Step 8: Encrypt timestamp
     # Use real fixed timestamp from paper: 1744377020.21733
     t = 1744377020.21733
     timestamp_bytes = Timestamp(t)
     msg_timestamp = AEAD_encrypt(key2, b'\x00'*12, timestamp_bytes, handshake_hash)
-    print("msg_timestamp:", msg_timestamp)
 
-    handshake_hash = Hash(handshake_hash + msg_timestamp)
-    print("handshake_hash_5:", handshake_hash)
-
+    handshake_hash = Hash(handshake_hash + msg_timestamp) # hash 5
+    
     # Step 9: Build final message
-    sender_index = bytes.fromhex("5a0d85ee")
+    sender_index = bytes.fromhex("5a0d85ee") # generate sender_index = os.random(4) 
     message_core = (
         b'\x01' + b'\x00\x00\x00' +
         sender_index +
         ephemeral_public +
         msg_static +
-        msg_timestamp
+        msg_timestamp 
     )
 
-    print("core: ", message_core) # correct
-    print("message_core length:", len(message_core)) # correct
-   # Step 12: MAC1 (only, no mac2 as per brief)
-    label_mac1 = b"mac1----"
-     # Step 2: Compute the 32-byte hash key: Hash(label || server_pub)
-    mac1_key = hashlib.blake2s(label_mac1 + server_public_key, digest_size=32).digest()
-    # Step 3: Compute the MAC over the message_core using BLAKE2s with 16-byte output
-    mac1 = hashlib.blake2s(message_core, key=mac1_key, digest_size=16).digest()
-    # print("mac ", mac1_key)
-    #mac1 = Mac(Hash("mac1----" || server_public_key), message_core)
+    # print("core: ", message_core) # correct
 
-
+   #  MAC1 (only, no mac2 as per brief)
     server_public_key = b'f,^\xc0Cb\xf3\x937\xbf\x11\x14"\xed\x13\x0b\x9f\xe7\xaf;\x94\xb0p\x13\xe1\x94\xdd\x85\xcf\x01\x0bC'
     mac1 = compute_mac1(server_public_key, message_core)
    
-    print("mac1 == ", mac1)
-    print("mac1 (hex) == ", mac1.hex())
-    b'/\x1a\x0b\xedH\xbb\xe63\xe8?\xa2bvX\x84\xb3'
+    msgPlusMac = message_core + mac1
+    
+    return msgPlusMac, ephemeral_private, chain_key, handshake_hash, client_private_key
 
+
+
+def main():
+    # Step 1: Build initiation message
+    initiation_msg, E_I_priv, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
+
+    # Step 2: Send and receive response
+    response = send_initiation_to_server(initiation_msg)
+    if response is None:
+        return
+
+    # Step 3: Consume and decrypt the responder message
+    result = consume_responder_message(response, E_I_priv, client_private_key, chain_key, handshake_hash)
+
+    if result:
+        print("Responder message successfully consumed!")
+    else:
+        print("Failed to complete handshake.")
+
+
+if __name__ == "__main__":
+    main()
 print(create_test_initiation_message())
 # msg = create_initiation_message()
 
