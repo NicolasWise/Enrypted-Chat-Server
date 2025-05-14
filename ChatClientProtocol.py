@@ -5,7 +5,7 @@ import asyncio
 from messages.MessageBuilder import MessageBuilder
 from messages.ResponseHandler import ResponseHandler
 from Encryption.Encryption import send_initiation_to_server
-from Encryption.Encryption import create_initiation_message
+from Encryption.Encryption import create_test_initiation_message
 from protocol.Codec import Codec
 
 
@@ -25,27 +25,34 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
 
     def connection_made(self, transport):
         self.transport = transport
-        print("Connection made!")
+        #print("Connection made!")
 
-        '''if self.encrypted:
-            handshake_packet, self.send_key, self.recv_key, self.sender_index = create_initiation_message()
-            self.send(handshake_packet)'''
-
-        connect_msg = self.builder.CONNECT_request()
-        self.send(connect_msg)
+        if self.encrypted:
+            '''In the form of Bytes'''
+            initiation_msg, ephemeral_private, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
+            print(ephemeral_private, chain_key, handshake_hash, client_private_key)
+            self.send(initiation_msg)
+        else:
+            '''Returns a dictionary'''
+            connect_msg = self.builder.CONNECT_request()
+            self.send(connect_msg)
 
     def datagram_received(self, data, addr):
+        # Need to change this to call on encryption consume_responder_message
         self.handler.handle(data)
         if self.handler.session:
             self.builder.setSession(self.handler.session)
 
     def send(self, message):
-        encoded = Codec.encode(message)
-        
-        '''if self.encrypted:
-            packet = encrypt_'''
-        
-        self.transport.sendto(encoded)
+        '''Encrypted messages -> Bytes.
+            Nonencrypted messages -> Dictionary.'''
+
+        if self.encrypted:
+            self.transport.sendto(message)
+        else:
+            '''Dict -> Bytes'''
+            encoded = Codec.encode(message)
+            self.transport.sendto(encoded)
 
 async def ping_loop(protocol):
     while True:
@@ -134,7 +141,7 @@ async def main():
 
     enc = False
     encrypted = input("Connect using encryption? (y/n): ").strip().lower() == "y"
-
+    
     if encrypted:
         port = 51820
         enc = True
