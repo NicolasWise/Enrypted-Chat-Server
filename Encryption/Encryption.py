@@ -23,8 +23,6 @@ def DH_Generate():
     private_key = nacl.public.PrivateKey.generate()
     return (private_key._private_key, private_key.public_key._public_key)
 
-
-
 def AEAD_encrypt(key: bytes, nonce: bytes, plaintext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
     return cipher.encrypt(nonce=nonce, data=plaintext, associated_data=aad)
@@ -145,7 +143,7 @@ def create_initiation_message():
 
 def send_initiation_to_server(initiation_message):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(5)
+    sock.settimeout(15)
     SERVER_ADDR = ("csc4026z.link", 51820)
 
     try:
@@ -246,7 +244,6 @@ def create_test_initiation_message():
     return msgPlusMac, ephemeral_private, chain_key, handshake_hash, client_private_key
 
 
-
 def main():
     # Step 1: Build initiation message
     initiation_msg, E_I_priv, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
@@ -257,16 +254,16 @@ def main():
         return
 
     # Step 3: Consume and decrypt the responder message
-    result = consume_responder_message(response, E_I_priv, client_private_key, chain_key, handshake_hash)
+    '''result = consume_responder_message(response, E_I_priv, client_private_key, chain_key, handshake_hash)
 
     if result:
         print("Responder message successfully consumed!")
     else:
-        print("Failed to complete handshake.")
+        print("Failed to complete handshake.")'''
 
 
-if __name__ == "__main__":
+'''if __name__ == "__main__":
     main()
 print(create_test_initiation_message())
-# msg = create_initiation_message()
+msg = create_initiation_message()'''
 
