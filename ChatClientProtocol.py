@@ -10,6 +10,7 @@ from protocol.Codec import Codec
 
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
+
     def __init__(self, encrypted):
         self.transport = None
         self.builder = MessageBuilder()
@@ -42,6 +43,8 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.handler.handle(data)
         if self.handler.session:
             self.builder.setSession(self.handler.session)
+        if self.ui_callback:
+            self.ui_callback(self.handler.latest_response)
 
     def send(self, message):
         '''Encrypted messages -> Bytes.

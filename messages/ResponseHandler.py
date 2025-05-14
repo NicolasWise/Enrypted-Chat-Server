@@ -32,6 +32,8 @@ class ResponseHandler:
             print('Received invalid message')
             return
         
+        self.latest_response = decoded  # Store the latest message here
+
         response_type = decoded.get('response_type')
 
         response_handle = decoded.get('response_handle')
