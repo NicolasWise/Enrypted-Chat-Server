@@ -1,9 +1,12 @@
 import asyncio
 import threading
 import flet as ft
+
+# ChatClient imports
 from ChatClientProtocol import ChatClientProtocol
 from ChatClientProtocol import ping_loop
 
+# Protocol and Messages imports
 from messages.MessageBuilder import MessageBuilder
 from messages.ResponseHandler import ResponseHandler
 from protocol.Codec import Codec
@@ -25,7 +28,7 @@ def start_async_client(ui_callback, on_ready):
 
 def flet_main(page: ft.Page):
     page.title = "Chat Client"
-    page.theme_mode = ft.ThemeMode.DARK
+    page.theme_mode = ft.ThemeMode.LIGHT
     page.padding = 10
     
     protocol = None  # Declare it in the enclosing scope
@@ -46,15 +49,17 @@ def flet_main(page: ft.Page):
         expand=True
     )
 
-    input_box = ft.TextField(label="Message", expand=True) # For input 
+    input_box = ft.TextField(label="Message", expand=True) # For sending messages
     send_button = ft.ElevatedButton(text="Send", disabled=True)
 
-    username_field = ft.TextField(label="Username", prefix_text="", on_submit=lambda e: set_username())
+    username_field = ft.TextField(label="Username", prefix_text="clear-", on_submit=lambda e: set_username())
     channel_name = ft.TextField(label="Channel name")
     channel_desc = ft.TextField(label="Channel description")
 
     controls = ft.Column([
-        ft.Row([username_field]),
+        ft.Row([username_field,
+                ft.ElevatedButton("Set Username", on_click=lambda e: set_username())
+                ]),
         ft.Row([channel_name, channel_desc]),
         ft.Row([
             ft.ElevatedButton("List Channels", on_click=lambda e: protocol.send(protocol.builder.CHANNEL_LIST_request())),
@@ -78,11 +83,11 @@ def flet_main(page: ft.Page):
         page.update()
 
     def set_username():
-        name = username_field.value
+        name = "clear-" + username_field.value # change once using encryption 
         if name.startswith("clear-"):
             protocol.send(protocol.builder.SET_USERNAME_request(name))
         else:
-            append_output("Username must start with 'clear-'")
+            append_output("Username must start with 'clear-'") # change 
 
     def send_message(e=None):
         msg = input_box.value
