@@ -8,11 +8,12 @@ from protocol.Codec import Codec
 
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
-    def __init__(self):
+    def __init__(self, ui_callback=None):
         self.transport = None
         self.builder = MessageBuilder()
         self.handler = ResponseHandler()
         self.server_address = ('csc4026z.link', 51825)
+        self.ui_callback = ui_callback
 
     def connection_made(self, transport):
         self.transport = transport
@@ -24,6 +25,8 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.handler.handle(data)
         if self.handler.session:
             self.builder.setSession(self.handler.session)
+        if self.ui_callback:
+            self.ui_callback(self.handler.latest_response)
 
     def send(self, message):
         encoded = Codec.encode(message)
