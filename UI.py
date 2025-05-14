@@ -14,7 +14,7 @@ from protocol.Codec import Codec
 def start_async_client(ui_callback, on_ready):
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-
+    
     async def start():
         transport, protocol = await loop.create_datagram_endpoint(
             lambda: ChatClientProtocol(ui_callback),

@@ -3,6 +3,7 @@ from protocol.Codec import Codec
 class ResponseHandler:
     def __init__(self):
         self.session = None
+        self.latest_response = None
         self.username = None
         self.response_handlers = {
             22: self.handle_CONNECT_or_DISCONNECT,
