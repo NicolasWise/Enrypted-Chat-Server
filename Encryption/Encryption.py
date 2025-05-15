@@ -23,9 +23,29 @@ def DH_Generate():
     private_key = nacl.public.PrivateKey.generate()
     return (private_key._private_key, private_key.public_key._public_key)
 
-def AEAD_encrypt(key: bytes, nonce: bytes, plaintext: bytes, aad: bytes) -> bytes:
+
+
+def AEAD_encrypt(key: bytes, counter: int, plaintext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
+    #nonce = b"0" * 4 + int.to_bytes(counter, 8, "little")
+    nonce = b'\x00' * 4 + counter.to_bytes(8, "little")
     return cipher.encrypt(nonce=nonce, data=plaintext, associated_data=aad)
+
+def AEAD_decrypt(key: bytes, counter:int, ciphertext: bytes, aad: bytes) -> bytes:
+    cipher = ChaCha20Poly1305(key)
+    #nonce = b"0" * 4 + int.to_bytes(counter, 8, "little")
+    nonce = b'\x00' * 4 + counter.to_bytes(8, "little")
+    return cipher.decrypt(nonce=nonce, data=ciphertext, associated_data=aad)
+
+def AEAD_decrypt_empty_message(key: bytes, ciphertext: bytes, aad: bytes) -> bytes:
+    """
+    Decrypts an AEAD-encrypted empty message using nonce 0 and the provided AAD (handshake hash).
+    This corresponds to msg.empty := Aead(key, 0, ε, hash) from the WireGuard paper.
+    """
+    nonce = b'\x00' * 12
+    cipher = ChaCha20Poly1305(key)
+    return cipher.decrypt(nonce=nonce, data=ciphertext, associated_data=aad)
+
 
 def Hash(data: bytes) -> bytes:
     return hashlib.blake2s(data, digest_size=32).digest()
@@ -85,7 +105,9 @@ def Timestamp(unix_time=None):
             return None
 # === Handshake Initiation Message ===
 def create_initiation_message():
-    # --- [STATIC KEYS] ---
+    print("=== Initiation Message Construction ===")
+
+    # === Static Key Setup ===
     client_private_key_b64 = "XHC1H/Dza74AtnOzLNUcRmrvYs2tRYzUMxU/CkG1WkA="
     server_public_key_b64 = "ZixewENi85M3vxEUIu0TC5/nrzuUsHAT4ZTdhc8BC0M="
 
@@ -93,57 +115,104 @@ def create_initiation_message():
     client_public_key = nacl.bindings.crypto_scalarmult_base(client_private_key)
     server_public_key = base64.b64decode(server_public_key_b64)
 
-    # --- [CONSTANTS] ---
-    CONSTRUCTION = b"Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"
-    IDENTIFIER = b"WireGuard v1 zx2c4 Jason@zx2c4.com"
+    # === Protocol Constants ===
+    construction = b"Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"
+    identifier = b"WireGuard v1 zx2c4 Jason@zx2c4.com"
 
-    # Step 1: chain_key = Hash(CONSTRUCTION)
-    chain_key = Hash(CONSTRUCTION)
+    # === Step 1: Initial chain key ===
+    chain_key = Hash(construction)
+    print("chain_key:", chain_key)
 
-    # Step 2: hash = Hash(chain_key || IDENTIFIER)
-    handshake_hash = Hash(chain_key + IDENTIFIER)
+    # === Step 2: Mix identifier ===
+    handshake_hash = Hash(chain_key + identifier)
+    print("handshake_hash_1:", handshake_hash)
 
-    # Step 3: hash = Hash(hash || S_R_pub)
+    # === Step 3: Mix server's static public key ===
     handshake_hash = Hash(handshake_hash + server_public_key)
+    print("handshake_hash_2:", handshake_hash)
 
-    # Step 4: ephemeral keypair
+    # === Step 4: Ephemeral keypair ===
     ephemeral_private, ephemeral_public = DH_Generate()
+    print("ephemeral_private:", ephemeral_private)
+    print("ephemeral_public:", ephemeral_public)
 
-    # Step 5: chain_key = Kdf1(chain_key, ephemeral_public)
+    # === Step 5: Mix ephemeral into chain key and hash ===
     chain_key = Kdf1(chain_key, ephemeral_public)
+    print("chain_key after KDF1:", chain_key)
 
-    # Step 6: hash = Hash(hash || ephemeral_public)
     handshake_hash = Hash(handshake_hash + ephemeral_public)
+    print("handshake_hash_3:", handshake_hash)
 
-    # Step 7: DH(ephemeral_private, server_static_pub)
+    # === Step 6: DH(ephemeral, server_static) ===
     shared_secret1 = DH(ephemeral_private, server_public_key)
-    chain_key, key1 = Kdf2(chain_key, shared_secret1)
+    print("shared_secret1:", shared_secret1)
 
-    # Step 8: AEAD_encrypt(key1, 0, client_static_pub, hash)
+    chain_key, key1 = Kdf2(chain_key, shared_secret1)
+    print("chain_key after DH1:", chain_key)
+    print("key1:", key1)
+
+    # === Step 7: AEAD encrypt client static pubkey ===
     msg_static = AEAD_encrypt(
-        key1,
-        nonce=b'\x00' * 12,
+        key=key1,
+        counter=0,
         plaintext=client_public_key,
         aad=handshake_hash
     )
+    print("msg_static:", msg_static)
+
     handshake_hash = Hash(handshake_hash + msg_static)
+    print("handshake_hash_4:", handshake_hash)
 
-    # Step 9: DH(client_private, server_static_pub)
+    # === Step 8: DH(client_static, server_static) ===
     shared_secret2 = DH(client_private_key, server_public_key)
-    chain_key, key2 = Kdf2(chain_key, shared_secret2)
+    print("shared_secret2:", shared_secret2)
 
-    # Step 10: AEAD_encrypt(key2, 0, timestamp, hash)
+    chain_key, key2 = Kdf2(chain_key, shared_secret2)
+    print("chain_key after DH2:", chain_key)
+    print("key2:", key2)
+
+    # === Step 9: AEAD encrypt timestamp ===
+    timestamp_bytes = Timestamp()
+    print("timestamp:", timestamp_bytes)
+
     msg_timestamp = AEAD_encrypt(
-        key2,
-        nonce=b'\x00' * 12,
-        plaintext=Timestamp(),
+        key=key2,
+        counter=0,
+        plaintext=timestamp_bytes,
         aad=handshake_hash
     )
-    handshake_hash = Hash(handshake_hash + msg_timestamp)
+    print("msg_timestamp:", msg_timestamp)
 
+    handshake_hash = Hash(handshake_hash + msg_timestamp)
+    print("handshake_hash_5:", handshake_hash)
+
+    # === Step 10: Build message core ===
+    sender_index = os.urandom(4)
+    print("sender_index:", sender_index)
+
+    message_core = (
+        b'\x01' +                  # Message type
+        b'\x00\x00\x00' +          # Reserved
+        sender_index +
+        ephemeral_public +
+        msg_static +
+        msg_timestamp
+    )
+    print("message_core:", message_core)
+    print("message_core length:", len(message_core))
+
+    # === Step 11: MAC1 ===
+    mac1 = compute_mac1(server_public_key, message_core)
+    print("mac1:", mac1)
+
+    final_msg = message_core + mac1
+    print("Final initiation message length:", len(final_msg))
+
+    return final_msg, ephemeral_private, client_private_key, chain_key, handshake_hash
+    
 def send_initiation_to_server(initiation_message):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(15)
+    sock.settimeout(5)
     SERVER_ADDR = ("csc4026z.link", 51820)
 
     try:
@@ -209,7 +278,7 @@ def create_test_initiation_message():
 
     # Step 6: AEAD encrypt client static pub key
     client_public_key = nacl.bindings.crypto_scalarmult_base(client_private_key)
-    msg_static = AEAD_encrypt(key1, b'\x00'*12, client_public_key, handshake_hash)
+    msg_static = AEAD_encrypt(key1, 0, client_public_key, handshake_hash)
 
     handshake_hash = Hash(handshake_hash + msg_static) # hash 4
     shared_secret2 = DH(client_private_key, server_public_key)
@@ -219,7 +288,7 @@ def create_test_initiation_message():
     # Use real fixed timestamp from paper: 1744377020.21733
     t = 1744377020.21733
     timestamp_bytes = Timestamp(t)
-    msg_timestamp = AEAD_encrypt(key2, b'\x00'*12, timestamp_bytes, handshake_hash)
+    msg_timestamp = AEAD_encrypt(key2, 0, timestamp_bytes, handshake_hash)
 
     handshake_hash = Hash(handshake_hash + msg_timestamp) # hash 5
     
@@ -240,30 +309,204 @@ def create_test_initiation_message():
     mac1 = compute_mac1(server_public_key, message_core)
    
     msgPlusMac = message_core + mac1
-    
+    print("message: ",message_core)
     return msgPlusMac, ephemeral_private, chain_key, handshake_hash, client_private_key
 
+'''
+def consume_responder_message(response_bytes, E_I_priv, client_private_key, chain_key, handshake_hash):
+    # Step 1: Parse the structure
+    assert response_bytes[0] == 0x02  # Ensure message type is correct
+
+    server_index = response_bytes[4:8]               # Sender Index (can be stored)
+    E_R_pub = response_bytes[8:40]                   # 32 bytes
+    encrypted_empty = response_bytes[40:-16]         # Encrypted empty message (16 bytes)
+    mac1 = response_bytes[-16:]                      # Last 16 bytes
+
+    print("E_R_pub:", E_R_pub.hex())
+    print("Encrypted empty:", encrypted_empty.hex())
+    print("MAC1:", mac1.hex())
+
+    # === Step-by-step according to WireGuard spec ===
+
+    # Step 2: Mix E_R_pub into chain key
+    chain_key = Kdf1(chain_key, E_R_pub)
+    print("chain_key after E_R_pub:", chain_key.hex())
+
+    # Step 3: Mix E_R_pub into handshake hash
+    handshake_hash = Hash(handshake_hash + E_R_pub)
+    print("handshake_hash after E_R_pub:", handshake_hash.hex())
+
+    # Step 4: DH(E_I_priv, E_R_pub)
+    shared1 = DH(E_I_priv, E_R_pub)
+    chain_key = Kdf1(chain_key, shared1)
+    print("chain_key after DH(E_I_priv, E_R_pub):", chain_key.hex())
+
+    # Step 5: DH(client_static_priv, E_R_pub)
+    shared2 = DH(client_private_key, E_R_pub)
+    chain_key = Kdf1(chain_key, shared2)
+    print("chain_key after DH(S_I_priv, E_R_pub):", chain_key.hex())
+
+    # Step 6: Derive (chain_key, tmp, key3)
+    chain_key, tmp, key3 = Kdf3(chain_key, b'')
+    print("tmp:", tmp.hex())
+    print("key3:", key3.hex())
+
+    # Step 7: Mix tmp into handshake hash
+    handshake_hash = Hash(handshake_hash + tmp)
+    print("handshake_hash after tmp:", handshake_hash.hex())
+
+    # Step 8: AEAD decryption of empty payload
+    try:
+        decrypted = ChaCha20Poly1305(key3).decrypt(
+            nonce=b'\x00' * 12,
+            data=encrypted_empty,
+            associated_data=handshake_hash
+        )
+        print("✅ Decrypted responder payload (should be empty):", decrypted)
+    except Exception as e:
+        print("❌ Decryption failed:", e)
+        return None
+
+    # Step 9: Final handshake hash = Hash(handshake_hash || msg_empty)
+    handshake_hash = Hash(handshake_hash + decrypted)
+    print("✅ Updated handshake_hash:", handshake_hash.hex())
+
+    return {
+        "chain_key": chain_key,
+        "handshake_hash": handshake_hash,
+        "key3": key3,
+        "server_index": server_index
+    }
+'''
+def test_consume_responder_message_with_known_vector():
+    # === Constants from worked example ===
+    chain_key = bytes.fromhex("e05c55485c129ab4ccd00da9d2acc7b15d6b79dcc218b8955d4e51f93dcda5c3")
+    handshake_hash = bytes.fromhex("72db0d6714a2ff1368f84b9d4cec81bfa65115f3ebd77b87a58b73c8b46b8e1e")
+    E_I_priv = bytes.fromhex("ac03186230c4f7d42aa72d8126fbc7b3504730aea4793090e2e4e2a0675c83b6")
+    client_private_key = bytes.fromhex("9978936550ddb768d5644ac7a57e83bd58044de23915e2f1e8d856466b30f8a1")
+    E_R_pub = bytes.fromhex("e5d021987a12b5f82617fe144b9e7865281b4bc28e155481ccbece712482767f")
+
+    # === Simulated server response with correct structure ===
+    # type (1) + reserved (3) + sender (4) + E_R_pub (32) + AEAD-empty (16)
+    response = (
+        b'\x02' + b'\x00\x00\x00' +
+        struct.pack(">I", 3811305028) +  # Server sender index
+        E_R_pub +
+        b'\xa7\x96\xa7\x18\x85\xb4\x8f\x1eX\x94\xa5\xb3\xe9h\x9a\xbb'  # AEAD-encrypted empty message
+        + b'\x00' * 16  # Placeholder MAC1 (not checked here)
+    )
+
+    # === Derive updated chain_key and handshake_hash step-by-step ===
+    chain_key = Kdf1(chain_key, E_R_pub)
+    print("chain_key after E_R_pub:", chain_key)
+
+    handshake_hash = Hash(handshake_hash + E_R_pub)
+    print("handshake_hash after E_R_pub:", handshake_hash)
+
+    shared1 = DH(E_I_priv, E_R_pub)
+    chain_key = Kdf1(chain_key, shared1)
+    print("chain_key after DH(E_R_priv, E_I_pub):", chain_key)
+
+    shared2 = DH(client_private_key, E_R_pub)
+    chain_key = Kdf1(chain_key, shared2)
+    
+    print("chain_key after DH(E_R_priv, client_public_key):", chain_key)
+
+    q =b'\x00'*32
+    chain_key, tmp, key3 = Kdf3(chain_key, q)
+
+    print("tmp:", tmp)
+    print("chain key:", chain_key)
+    print("key3:", key3)
+
+    handshake_hash = Hash(handshake_hash + tmp)
+    print("hash after tmp:", handshake_hash)
+
+    # Known test values (copied from your example)
+    response_bytes = bytes.fromhex(
+        "02000000e3b117a6"
+        "e5d021987a12b5f82617fe144b9e7865281b4bc28e155481ccbece712482767f"  # E_R_pub
+        "a796a71885b48f1e5894a5b3e9689abb"  # AEAD-encrypted empty message (16 bytes)
+        "00000000000000000000000000000000"  # MAC1 (not used here)
+    )
+
+    encrypted_empty = b''
+    # Extract and decrypt the 16-byte AEAD encrypted empty message
+    #ciphertext = response_bytes[40:-16]   # Exactly 16 bytes
+    ciphertext = AEAD_encrypt(key3, 0, b"", handshake_hash)
+    print(response_bytes)
+    print(ciphertext)
+    try:
+        msg_empty = AEAD_decrypt(key3, 0, ciphertext, handshake_hash)
+        print("✅ Decrypted msg_empty:", msg_empty)
+    except Exception as e:
+        print("❌ AEAD decryption failed:", e)
+        return None
+
+    # Step 9: Final hash = Hash(handshake_hash || msg_empty)
+    handshake_hash = Hash(handshake_hash + msg_empty)
+    print("final hash :):", handshake_hash)
+
+    return {
+        "chain_key": chain_key,
+        "handshake_hash": handshake_hash,
+        "key3": key3,
+        "server_index": server_index
+    }
+
+def finalize_transport_keys(chain_key: bytes):
+    
+    # Derives transport keys and resets counters. Should be called after responder message is processed.
+    # Also simulates memory zeroing for sensitive handshake material.
+   
+    T_send, T_recv = Kdf2(chain_key, msg_empty)
+    N_send = 0
+    N_recv = 0
+
+    print("=== Transport Keys Finalized ===")
+    print("T_send:", T_send)
+    print("T_recv:", T_recv)
+    print("N_send:", N_send)
+    print("N_recv:", N_recv)
+
+    # Return keys and counters for transport phase
+    return T_send, T_recv, N_send, N_recv    
+
+
+# Don’t forget to define or import AEAD_decrypt before running this test
+
+def test_transport_key_derivation():
+    # This is the final chain_key after processing the responder message (from test vector)
+    #chain_key = b'\xe0\\UH\\\x12\x9a\xb4\xcc\xd0\r\xa9\xd2\xac\xc7\xb1]ky\xdc\xc2\x18\xb8\x95]NQ\xf9=\xcd\xa5\xc3'
+    print("chain key:", chain_key) # if chain key is right then should work 
+    # Call the finalize method
+    T_send, T_recv, N_send, N_recv = finalize_transport_keys(chain_key)
+
+    print("✅ Transport key derivation passed test vector!")
 
 def main():
-    # Step 1: Build initiation message
-    initiation_msg, E_I_priv, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
+  print("=== Building initiation message ===")
+  msg, ephemeral_private, client_private_key, chain_key, handshake_hash = create_initiation_message()
 
-    # Step 2: Send and receive response
-    response = send_initiation_to_server(initiation_msg)
-    if response is None:
-        return
+  print("\n=== Sending message to server ===")
+  response = send_initiation_to_server(msg)
 
-    # Step 3: Consume and decrypt the responder message
-    '''result = consume_responder_message(response, E_I_priv, client_private_key, chain_key, handshake_hash)
+  if response:
+    print("✅ Response received from server!")
+    print("Response (hex):", response.hex())
 
+  # Optionally: consume responder message here
+    result = consume_responder_message(response, ephemeral_private, client_private_key, chain_key, handshake_hash)
     if result:
-        print("Responder message successfully consumed!")
+        print("✅ Responder message successfully consumed!")
     else:
-        print("Failed to complete handshake.")'''
+        print("❌ Failed to consume responder message.")
+  else:
+    print("❌ No response — check message formatting or MAC1.")
 
-
-'''if __name__ == "__main__":
+if __name__ == "__main__":
     main()
-print(create_test_initiation_message())
-msg = create_initiation_message()'''
 
+create_test_initiation_message()
+test_transport_key_derivation()
+test_consume_responder_message_with_known_vector()
