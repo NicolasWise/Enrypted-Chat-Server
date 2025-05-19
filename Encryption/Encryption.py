@@ -1,4 +1,4 @@
-import os
+'''import os
 import base64
 import nacl.bindings
 from decimal import Decimal, getcontext
@@ -22,8 +22,6 @@ def DH(private_key, public_key):
 def DH_Generate():
     private_key = nacl.public.PrivateKey.generate()
     return (private_key._private_key, private_key.public_key._public_key)
-
-
 
 def AEAD_encrypt(key: bytes, counter: int, plaintext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
@@ -82,7 +80,6 @@ def Timestamp(unix_time=None):
             utc_time = time.time()
         else:
             utc_time = unix_time
-        
         
         # Constants
         LEAP_SECONDS_OFFSET = 10  # This matches the expected output
@@ -310,8 +307,10 @@ def create_test_initiation_message():
    
     msgPlusMac = message_core + mac1
     print("message: ",message_core)
-    return msgPlusMac, ephemeral_private, chain_key, handshake_hash, client_private_key
+    return msgPlusMac, ephemeral_private, chain_key, handshake_hash, client_private_key'''
 
+######################################################################################################
+###### ORIGINALLY COMMENTED OUT ##################
 '''
 def consume_responder_message(response_bytes, E_I_priv, client_private_key, chain_key, handshake_hash):
     # Step 1: Parse the structure
@@ -378,7 +377,7 @@ def consume_responder_message(response_bytes, E_I_priv, client_private_key, chai
         "server_index": server_index
     }
 '''
-def test_consume_responder_message_with_known_vector():
+'''def test_consume_responder_message_with_known_vector():
     # === Constants from worked example ===
     chain_key = bytes.fromhex("e05c55485c129ab4ccd00da9d2acc7b15d6b79dcc218b8955d4e51f93dcda5c3")
     handshake_hash = bytes.fromhex("72db0d6714a2ff1368f84b9d4cec81bfa65115f3ebd77b87a58b73c8b46b8e1e")
@@ -477,7 +476,7 @@ def finalize_transport_keys(chain_key: bytes):
 
 def test_transport_key_derivation():
     # This is the final chain_key after processing the responder message (from test vector)
-    #chain_key = b'\xe0\\UH\\\x12\x9a\xb4\xcc\xd0\r\xa9\xd2\xac\xc7\xb1]ky\xdc\xc2\x18\xb8\x95]NQ\xf9=\xcd\xa5\xc3'
+    chain_key = b'\xe0\\UH\\\x12\x9a\xb4\xcc\xd0\r\xa9\xd2\xac\xc7\xb1]ky\xdc\xc2\x18\xb8\x95]NQ\xf9=\xcd\xa5\xc3'
     print("chain key:", chain_key) # if chain key is right then should work 
     # Call the finalize method
     T_send, T_recv, N_send, N_recv = finalize_transport_keys(chain_key)
@@ -509,4 +508,4 @@ if __name__ == "__main__":
 
 create_test_initiation_message()
 test_transport_key_derivation()
-test_consume_responder_message_with_known_vector()
+test_consume_responder_message_with_known_vector()'''

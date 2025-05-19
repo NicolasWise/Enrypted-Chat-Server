@@ -4,19 +4,19 @@ import time
 import asyncio
 from messages.MessageBuilder import MessageBuilder
 from messages.ResponseHandler import ResponseHandler
-from Encryption.Encryption import send_initiation_to_server
-from Encryption.Encryption import create_test_initiation_message
+# from Encryption.Encryption import send_initiation_to_server
+# from Encryption.Encryption import create_test_initiation_message
 from protocol.Codec import Codec
 
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
 
-    def __init__(self, ui_callback=None):
+    def __init__(self, ui_callback=None, handler=None):
         self.transport = None
         self.builder = MessageBuilder()
-        self.handler = ResponseHandler()
+        self.handler = handler or ResponseHandler()
         self.server_address = ('csc4026z.link', 51825)
-        self.encrypted = False
+        # self.encrypted = False
         self.ui_callback = ui_callback
 
         # WireGuard state
@@ -29,15 +29,18 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.transport = transport
         #print("Connection made!")
 
-        if self.encrypted:
-            '''In the form of Bytes'''
+        connect_msg = self.builder.CONNECT_request()
+        self.send(connect_msg)
+
+        '''if self.encrypted:
+            # In the form of Bytes
             initiation_msg, ephemeral_private, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
             print(ephemeral_private, chain_key, handshake_hash, client_private_key)
             self.send(initiation_msg)
         else:
-            '''Returns a dictionary'''
+            # Returns a dictionary
             connect_msg = self.builder.CONNECT_request()
-            self.send(connect_msg)
+            self.send(connect_msg)'''
 
     def datagram_received(self, data, addr):
         # Need to change this to call on encryption consume_responder_message
@@ -50,13 +53,15 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
     def send(self, message):
         '''Encrypted messages -> Bytes.
             Nonencrypted messages -> Dictionary.'''
-
-        if self.encrypted:
+        encoded = Codec.encode(message)
+        self.transport.sendto(encoded)
+        
+        '''if self.encrypted:
             self.transport.sendto(message)
         else:
-            '''Dict -> Bytes'''
+            # Dict -> Bytes
             encoded = Codec.encode(message)
-            self.transport.sendto(encoded)
+            self.transport.sendto(encoded)'''
 
 async def ping_loop(protocol):
     while True:
