@@ -30,7 +30,7 @@ class ResponseHandler:
         decoded = Codec.decode(data)
         '''Error Checking'''
         if not decoded:
-            print('Received invalid message')
+            print('Not decodec')
             return
         
         self.latest_response = decoded  # Store the latest message here
