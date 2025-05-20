@@ -16,12 +16,12 @@ from protocol.Codec import Codec
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
 
-    def __init__(self, ui_callback=None):
+    def __init__(self, ui_callback=None, encrypted = False):
         self.transport = None
         self.builder = MessageBuilder()
         self.handler = ResponseHandler()
         self.server_address = ('csc4026z.link', 51825)
-        self.encrypted = False
+        self.encrypted = encrypted
         self.ui_callback = ui_callback
 
         # WireGuard state
