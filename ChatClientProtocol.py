@@ -10,18 +10,19 @@ from Encryption.Encryption import create_initiation_message
 from Encryption.Encryption import consume_responder_message
 from Encryption.Encryption import finalize_transport_keys
 from Encryption.Encryption import create_transport_message
+from Encryption.Encryption import consume_transport_message
 
 from protocol.Codec import Codec
 
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
 
-    def __init__(self, ui_callback=None, encrypted = False):
+    def __init__(self, ui_callback=None):
         self.transport = None
         self.builder = MessageBuilder()
         self.handler = ResponseHandler()
         self.server_address = ('csc4026z.link', 51825)
-        self.encrypted = encrypted
+        self.encrypted = True
         self.ui_callback = ui_callback
 
         # WireGuard state
@@ -34,6 +35,8 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.handshake_hash = None
         self.N_send = 0
 
+    def set_ecryption_true(self):
+        self.encrypted = True
 
     def connection_made(self, transport):
         self.transport = transport
@@ -44,6 +47,9 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
             initiation_msg, ephemeral_private, client_private_key, chain_key, handshake_hash = create_initiation_message()
             #print(ephemeral_private, chain_key, handshake_hash, client_private_key)
             response = send_initiation_to_server(initiation_msg)
+
+            if response is None:
+                print("Handshake failed. No response from server.")
 
             result = consume_responder_message(response, ephemeral_private, client_private_key, chain_key, handshake_hash)
             if result:
@@ -76,7 +82,7 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
     def datagram_received(self, data, addr):
         # Need to change this to call on encryption consume_responder_message
         if self.encrypted:
-            result = consume_responder_message(
+            result = consume_transport_message(
                 message = data,
                 T_I_recv=self.recv_key,
                 N_I_recv=self.N_recv,
@@ -86,8 +92,13 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
             if result:
                 plain_text, self.N_recv = result
                 print(f"Received decrypted payload: {plain_text}")
+                self.handler.handle(plain_text)
+                if self.handler.session:
+                    self.builder.setSession(self.handler.session)
+                if self.ui_callback:
+                    self.ui_callback(self.handler.latest_response)
             else:
-                print('Failed to decrypt transport message')
+                print("❌ Failed to decrypt transport message")
         else:
             self.handler.handle(data)
             if self.handler.session:
@@ -95,10 +106,9 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
             if self.ui_callback:
                 self.ui_callback(self.handler.latest_response)
 
-    def send(self, message):
+    def send(self, message, initiation = False):
         '''Encrypted messages -> Bytes.
             Nonencrypted messages -> Dictionary.'''
-
         if self.encrypted:
             if isinstance(message, bytes):
                 self.transport.sendto(message)
@@ -200,20 +210,19 @@ async def user_input_loop(protocol):
 
 async def main():
     loop = asyncio.get_running_loop()
-
-    port = 51825 #for purposes of playung around
-    encrypted = input("Connect using encryption? (y/n): ").strip().lower() == "y"
+    port = 51820 #for purposes of playung around
+    #encrypted = input("Connect using encryption? (y/n): ").strip().lower() == "y"
     
-    if encrypted:
+    '''if encrypted:
         port = 51820
         enc = True
     else:
         port = 51825
 
-    print(enc, port)
+    print(enc, port)'''
 
     transport, chatProtocol = await loop.create_datagram_endpoint(
-        lambda:ChatClientProtocol(enc),
+        lambda:ChatClientProtocol(),
         remote_addr= ('csc4026z.link', port)
     )
 
