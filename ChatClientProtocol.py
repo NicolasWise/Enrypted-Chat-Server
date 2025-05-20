@@ -2,21 +2,26 @@ import socket
 import threading
 import time
 import asyncio
+import msgpack
 from messages.MessageBuilder import MessageBuilder
 from messages.ResponseHandler import ResponseHandler
-# from Encryption.Encryption import send_initiation_to_server
-# from Encryption.Encryption import create_test_initiation_message
+from Encryption.Encryption import send_initiation_to_server
+from Encryption.Encryption import create_initiation_message
+from Encryption.Encryption import consume_responder_message
+from Encryption.Encryption import finalize_transport_keys
+from Encryption.Encryption import create_transport_message
+
 from protocol.Codec import Codec
 
 
 class ChatClientProtocol(asyncio.DatagramProtocol):
 
-    def __init__(self, ui_callback=None, handler=None):
+    def __init__(self, ui_callback=None):
         self.transport = None
         self.builder = MessageBuilder()
-        self.handler = handler or ResponseHandler()
+        self.handler = ResponseHandler()
         self.server_address = ('csc4026z.link', 51825)
-        # self.encrypted = False
+        self.encrypted = False
         self.ui_callback = ui_callback
 
         # WireGuard state
@@ -24,44 +29,92 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.recv_key = None
         self.receiver_index = None
         self.sender_index = None
+        self.T_recv = 0
+        self.N_recv = 0
+        self.handshake_hash = None
+        self.N_send = 0
+
 
     def connection_made(self, transport):
         self.transport = transport
         #print("Connection made!")
 
-        connect_msg = self.builder.CONNECT_request()
-        self.send(connect_msg)
+        if self.encrypted:
+            '''In the form of Bytes'''
+            initiation_msg, ephemeral_private, client_private_key, chain_key, handshake_hash = create_initiation_message()
+            #print(ephemeral_private, chain_key, handshake_hash, client_private_key)
+            response = send_initiation_to_server(initiation_msg)
 
-        '''if self.encrypted:
-            # In the form of Bytes
-            initiation_msg, ephemeral_private, chain_key, handshake_hash, client_private_key = create_test_initiation_message()
-            print(ephemeral_private, chain_key, handshake_hash, client_private_key)
-            self.send(initiation_msg)
+            result = consume_responder_message(response, ephemeral_private, client_private_key, chain_key, handshake_hash)
+            if result:
+                T_send, T_recv, N_send, N_recv = finalize_transport_keys(result['chain_key'])
+                
+                self.send_key = T_send
+                self.recv_key = T_recv
+                self.receiver_index=result['server_index']
+                self.handshake_hash=result['handshake_hash']
+                self.N_send = N_send
+                self.N_recv = N_recv
+
+                payload_dict = self.builder.CONNECT_request()
+                payload = msgpack.packb(payload_dict, use_bin_type = True)
+
+                transport_msg, N_send = create_transport_message(
+                    T_I_send = T_send,
+                    N_I_send= N_send,
+                    receiver_index=result['server_index'],
+                    payload = payload
+                )
+                
+                self.send(transport_msg)
+
         else:
-            # Returns a dictionary
+            '''Returns a dictionary'''
             connect_msg = self.builder.CONNECT_request()
-            self.send(connect_msg)'''
+            self.send(connect_msg)
 
     def datagram_received(self, data, addr):
         # Need to change this to call on encryption consume_responder_message
-        self.handler.handle(data)
-        if self.handler.session:
-            self.builder.setSession(self.handler.session)
-        if self.ui_callback:
-            self.ui_callback(self.handler.latest_response)
+        if self.encrypted:
+            result = consume_responder_message(
+                message = data,
+                T_I_recv=self.recv_key,
+                N_I_recv=self.N_recv,
+                hash = self.handshake_hash
+            )
+
+            if result:
+                plain_text, self.N_recv = result
+                print(f"Received decrypted payload: {plain_text}")
+            else:
+                print('Failed to decrypt transport message')
+        else:
+            self.handler.handle(data)
+            if self.handler.session:
+                self.builder.setSession(self.handler.session)
+            if self.ui_callback:
+                self.ui_callback(self.handler.latest_response)
 
     def send(self, message):
         '''Encrypted messages -> Bytes.
             Nonencrypted messages -> Dictionary.'''
-        encoded = Codec.encode(message)
-        self.transport.sendto(encoded)
-        
-        '''if self.encrypted:
-            self.transport.sendto(message)
+
+        if self.encrypted:
+            if isinstance(message, bytes):
+                self.transport.sendto(message)
+            else:
+                packed = msgpack.packb(message, use_bin_type=True)
+                encrypted_msg, self.N_send = create_transport_message(
+                    T_I_send=self.send_key,
+                    N_I_send=self.N_send,
+                    receiver_index=self.receiver_index,
+                    payload=packed
+                )
+                self.transport.sendto(encrypted_msg)
         else:
-            # Dict -> Bytes
+            '''Dict -> Bytes'''
             encoded = Codec.encode(message)
-            self.transport.sendto(encoded)'''
+            self.transport.sendto(encoded)
 
 async def ping_loop(protocol):
     while True:
@@ -148,7 +201,7 @@ async def user_input_loop(protocol):
 async def main():
     loop = asyncio.get_running_loop()
 
-    enc = False
+    port = 51825 #for purposes of playung around
     encrypted = input("Connect using encryption? (y/n): ").strip().lower() == "y"
     
     if encrypted:
