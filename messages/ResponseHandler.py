@@ -68,14 +68,13 @@ class ResponseHandler:
         response_handle = decoded.get('response_handle')
 
         if response_handle is None:
-            print("Unsolicited Message")
+            #print("Unsolicited Message")
             message = decoded.get("message")
-            sender = decoded.get("from")
+            sender = decoded.get("from_username")
 
             if message and sender:
                 formatted = f"📩 DM from {sender}: {message}"
                 self.send_to_ui("user_event", formatted)
-            return
 
         handler = self.response_handlers.get(response_type)
         if handler:
