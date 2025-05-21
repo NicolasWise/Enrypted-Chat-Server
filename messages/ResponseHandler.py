@@ -68,7 +68,7 @@ class ResponseHandler:
         response_handle = decoded.get('response_handle')
 
         if response_handle is None:
-            print("Unsolicited Message")
+            #print("Unsolicited Message")
             message = decoded.get("message")
             sender = decoded.get("from_username")
 
@@ -228,6 +228,7 @@ class ResponseHandler:
         '''print(f"Username Change {data['old_username']} to {data['new_username']}")'''
 
     def handle_USER_LIST_response(self, data):
+        print("Received users:", data['users'])
         users = "\n".join(data['users'])
         self.send_to_ui('user_event', f"User List:\n{users}")
 

@@ -221,8 +221,9 @@ def flet_main(page: ft.Page):
             if username not in current_users and username != response_handler.username:
                 current_users.append(username)
                 userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-                if username.startswith("clear"):
-                    dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
+                # if username.startswith("clear"):
+                dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
+                output_list_users.controls.append(ft.Text(username, selectable=True))
         page.update()
 
     # Handles channel output
@@ -231,11 +232,8 @@ def flet_main(page: ft.Page):
         page.update()
 
     def set_username():
-        name = "clear-" + username_field.value
-        if name.startswith("clear-"):
-            protocol.send(protocol.builder.SET_USERNAME_request(name))
-        else:
-            append_output_username("Username must start with 'clear-'")
+        name = username_field.value
+        protocol.send(protocol.builder.SET_USERNAME_request(name))
 
     # Displaying banner for dming user
     async def show_banner_wrapper():
