@@ -210,6 +210,7 @@ class ResponseHandler:
         '''print(f"Username Change {data['old_username']} to {data['new_username']}")'''
 
     def handle_USER_LIST_response(self, data):
+        print("Received users:", data['users'])
         users = "\n".join(data['users'])
         self.send_to_ui('user_event', f"User List:\n{users}")
 
