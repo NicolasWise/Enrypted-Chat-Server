@@ -32,8 +32,8 @@ def start_async_client(ui_callback, on_ready):
     
     async def start():
         transport, protocol = await loop.create_datagram_endpoint(
-            lambda: ChatClientProtocol(ui_callback),
-            remote_addr=('csc4026z.link', 51825)
+            lambda: ChatClientProtocol(ui_callback, encrypted=True),
+            remote_addr=('csc4026z.link', 51820)
         )
         on_ready(protocol)
         asyncio.create_task(ping_loop(protocol))
