@@ -162,9 +162,9 @@ def flet_main(page: ft.Page):
             if username not in current_users and username != response_handler.username:
                 current_users.append(username)
                 userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-                if username.startswith("clear"):
-                    dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-
+                # if username.startswith("clear"):
+                dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
+                output_list_users.controls.append(ft.Text(username, selectable=True))
         page.update()
 
     def append_output_channels(text):
@@ -173,11 +173,8 @@ def flet_main(page: ft.Page):
 
     username_field = ft.TextField(label="Username", prefix_text="")
     def set_username():
-        name = "clear-" + username_field.value
-        if name.startswith("clear-"):
-            protocol.send(protocol.builder.SET_USERNAME_request(name))
-        else:
-            append_output_username("Username must start with 'clear-'")
+        name = username_field.value
+        protocol.send(protocol.builder.SET_USERNAME_request(name))
 
     my_username_panel = ft.Container(
         content=ft.Column([
