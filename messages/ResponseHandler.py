@@ -70,12 +70,11 @@ class ResponseHandler:
         if response_handle is None:
             print("Unsolicited Message")
             message = decoded.get("message")
-            sender = decoded.get("from")
+            sender = decoded.get("from_username")
 
             if message and sender:
                 formatted = f"📩 DM from {sender}: {message}"
                 self.send_to_ui("user_event", formatted)
-            return
 
         handler = self.response_handlers.get(response_type)
         if handler:
@@ -124,7 +123,26 @@ class ResponseHandler:
         print(f"PING acknowledged by server (session {self.session})")'''
 
     def handle_OK_response(self, data):
-        self.send_to_ui('self_event', "Server successfully processed request.")
+        request = self.latest_response  # still stores the last message sent
+        request_type = request.get("request_type")
+
+        # Special case: you just sent a DM
+        if request_type == 12:  # USER_MESSAGE
+            self.send_to_ui('self_event', "Server successfully processed request.")
+        '''request = self.latest_response  # still stores the last message sent
+        request_type = request.get("request_type")
+
+        # Special case: you just sent a DM
+        if request_type == 12:  # USER_MESSAGE
+            to_username = request.get("to_username")
+            message = request.get("message")
+            if to_username and message:
+                formatted = f"🟣 You to {to_username}: {message}"
+                self.send_to_ui("user_event", formatted)
+
+        else:
+            self.send_to_ui('self_event', "Server successfully processed request.")'''
+        '''self.send_to_ui('self_event', "Server successfully processed request.")'''
         '''print("OK: Server successfully processed request.")'''
 
     def handle_ERROR_response(self,data):

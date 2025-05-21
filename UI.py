@@ -22,6 +22,10 @@ PANEL_SHADOW = ft.BoxShadow(
     offset=ft.Offset(0, 2)
 )
 
+# Track last DM sent
+global_last_dm_target = None
+global_last_dm_message = None
+
 def start_async_client(ui_callback, on_ready):
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
@@ -39,14 +43,15 @@ def start_async_client(ui_callback, on_ready):
 
 # MAIN UI CONTROLS
 def flet_main(page: ft.Page):
+    global global_last_dm_target, global_last_dm_message
+    current_users = []
+
     page.title = "Chat Client"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.BLUE_GREY)
-
     page.padding = 10
 
-    current_users = []
-
+    # Display shut modal dialog
     shutdown_dialog = ft.AlertDialog(
         modal=True,
         title=ft.Text("Confirm Shutdown"),
@@ -60,10 +65,8 @@ def flet_main(page: ft.Page):
     page.dialog = shutdown_dialog
 
     protocol = None
-
     user_offset = 0 
 
-    # Shared UI Elements
     input_box = ft.TextField(label="Message", expand=True)
     send_button = ft.ElevatedButton(text="Send", disabled=True)
 
@@ -78,25 +81,61 @@ def flet_main(page: ft.Page):
     )
     page.banner = banner
 
+    # Input sections
+    username_field = ft.TextField(label="Username", prefix_text="")
     dm_user_dropdown = ft.Dropdown(label="Select user to DM", options=[])
     dm_input_field = ft.TextField(label="Message", multiline=True)
-    dm_send_btn = ft.ElevatedButton("Send", on_click=lambda e: send_dm_to_selected())
-
-    dm_output_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
-
     userinfo_dropdown = ft.Dropdown(label="Select username for info", options=[])
+    channel_name = ft.TextField(label="Channel name")
+    channel_desc = ft.TextField(label="Channel description")
+    # Output sections
+    output_list_username = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+    output_list_users = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+    output_list_channels = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+    output_list_dm = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+
+    # How sent DMs are formatted
+    def sent_dm_bubble(text, timestamp):
+        return ft.Container(
+            alignment=ft.alignment.center_right,
+            padding=10,
+            margin=ft.margin.only(top=4, bottom=4, left=50),
+            bgcolor=ft.Colors.TEAL_300,
+            border_radius=10,
+            content=ft.Column([
+                ft.Text(text, color=ft.Colors.WHITE),
+                ft.Row([
+                    ft.Text(timestamp, size=10, color=ft.Colors.GREY_200),
+                    ft.Icon(ft.Icons.CHECK, size=12, color=ft.Colors.GREY_200)
+                ], alignment=ft.MainAxisAlignment.END),
+            ], tight=True),
+        )
+    # How received DMs are formatted
+    def received_dm_bubble(sender, text, timestamp):
+        return ft.Container(
+            alignment=ft.alignment.center_left,
+            padding=10,
+            margin=ft.margin.only(top=4, bottom=4, right=50),
+            bgcolor=ft.Colors.BLUE_GREY_100,
+            border_radius=10,
+            content=ft.Column([
+                ft.Text(f"{sender}:", weight="bold", color=ft.Colors.BLUE_GREY_700),
+                ft.Text(text, color=ft.Colors.BLACK),
+                ft.Row([
+                    ft.Text(timestamp, size=10, color=ft.Colors.GREY_600),
+                ], alignment=ft.MainAxisAlignment.END),
+            ], tight=True),
+        )
     
+    # For displaying errors
     async def show_error_banner_async(message):
         banner.content.value = message
         page.open(banner)
         page.update()
-
         # Let the UI show the banner before sleeping
         await asyncio.sleep(0.1)
-        
         # Now sleep before auto-dismiss
         await asyncio.sleep(2)
-
         # Close and update page
         page.close(banner)
         page.update()
@@ -105,19 +144,46 @@ def flet_main(page: ft.Page):
         page.open(shutdown_dialog)
         page.update()
 
-    # Output sections
-    output_list_username = ft.ListView(expand=True, spacing=10, auto_scroll=True)
-    output_list_users = ft.ListView(expand=True, spacing=10, auto_scroll=True)
-    output_list_channels = ft.ListView(expand=True, spacing=10, auto_scroll=True)
+    def who_is_username():
+        protocol.send(protocol.builder.WHOIS_request(userinfo_dropdown.value))
 
-    # Content callbacks
+    # CONTENT CALLBACKS
+    # For displaying my username info
     def append_output_username(text):
         output_list_username.controls.append(ft.Text(text, selectable=True))
         page.update()
 
+    # For handling DMs, displaying who is a username, and populating users who can be DMd
+    def handle_user_event(text):
+        # Handling DMs:
+        if text.startswith("📩 DM from"):
+            try:
+                prefix, content = text.split(":", 1)
+                sender = prefix.replace("📩 DM from", "").strip()
+                timestamp = time.strftime("%H:%M")
+                output_list_dm.controls.append(received_dm_bubble(sender, content, timestamp))
+                page.update()
+            except Exception as e:
+                print("Failed to parse incoming DM:", e)
+        elif text.startswith("🟣 You to "):
+            try:
+                _, content = text.split(": ", 1)
+                timestamp = time.strftime("%H:%M")
+                output_list_dm.control.append(sent_dm_bubble(content, timestamp))
+                page.update()
+            except Exception as e:
+                print("Failed to parse outgoing DM:", e)
+        elif text.startswith("User List") or text=="[TRIGGER_NEXT_USER_PAGE]" or text.startswith("WHOIS"):
+            handle_user_list_update(text)
+        else:
+            output_list_username.controls.append(ft.Text(text, selectable=True))
+            page.update()
+
+    # Handles outputting list of active users and outputting who is info
     def handle_user_list_update(text):
         nonlocal user_offset
 
+        # Removes extra headings
         if text == "[TRIGGER_NEXT_USER_PAGE]":
             user_offset += 20
             protocol.send(protocol.builder.USER_LIST_request(offset=user_offset))
@@ -134,13 +200,6 @@ def flet_main(page: ft.Page):
             dm_user_dropdown.options.clear()
         
         for line in lines:
-            if line.startswith("📩 DM from "):
-                dm_output_list.controls.append(ft.Text(line, selectable=True))
-                continue
-
-            if line.startswith("🟣 You to "):
-                dm_output_list.controls.append(ft.Text(line, italic=True))
-
             # Handle WHOIS response line
             if line.startswith("WHOIS:") or line.startswith("Channels:") or line.startswith("Transport:") or line.startswith("Wireguard Key:"):
                 output_list_users.controls.append(
@@ -164,14 +223,13 @@ def flet_main(page: ft.Page):
                 userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
                 if username.startswith("clear"):
                     dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-
         page.update()
 
+    # Handles channel output
     def append_output_channels(text):
         output_list_channels.controls.append(ft.Text(text, selectable=True))
         page.update()
 
-    username_field = ft.TextField(label="Username", prefix_text="")
     def set_username():
         name = "clear-" + username_field.value
         if name.startswith("clear-"):
@@ -179,6 +237,25 @@ def flet_main(page: ft.Page):
         else:
             append_output_username("Username must start with 'clear-'")
 
+    # Displaying banner for dming user
+    async def show_banner_wrapper():
+        await show_error_banner_async("Select a user and type a message.")
+
+    def send_dm_to_selected():
+        global global_last_dm_target, global_last_dm_message
+        user = dm_user_dropdown.value
+        message = dm_input_field.value.strip()
+        if user and message:
+            # Send the DM (let server validate)
+            global_last_dm_target = user
+            global_last_dm_message = message
+            protocol.send(protocol.builder.USER_MESSAGE_request(user, message))
+            dm_input_field.value = ""
+            page.update()
+        else:
+            page.run_task(show_banner_wrapper)
+
+    # Username panel
     my_username_panel = ft.Container(
         content=ft.Column([
             ft.Text("👤 Profile & Identity", size=24, weight="bold"),
@@ -207,15 +284,12 @@ def flet_main(page: ft.Page):
         expand=True
     )
 
-    def who_is_username():
-        protocol.send(protocol.builder.WHOIS_request(userinfo_dropdown.value))
-
+    # Active users panel
     users_panel = ft.Container(
         content=ft.Column([
             ft.Text("👥 Active Users", size=24, weight="bold"),
             ft.Text("Browse users and get details about their status or channels.", size=14, italic=True, color=ft.Colors.GREY_600),
             ft.Divider(),
-
             ft.Row([
                 ft.ElevatedButton(
                     "Refresh List",
@@ -223,7 +297,6 @@ def flet_main(page: ft.Page):
                     on_click=lambda e: reset_and_list_users()
                 )
             ], alignment=ft.MainAxisAlignment.START),
-
             ft.Row([
                 userinfo_dropdown,
                 ft.ElevatedButton(
@@ -232,7 +305,6 @@ def flet_main(page: ft.Page):
                     on_click=lambda e: who_is_username()
                 )
             ], spacing=10),
-
             ft.Divider(),
             ft.Text("📋 User Info / Activity Log", size=16, weight="w600"),
             ft.Container(
@@ -249,40 +321,32 @@ def flet_main(page: ft.Page):
         shadow=PANEL_SHADOW,
         expand=True
     )
-
-    channel_name = ft.TextField(label="Channel name")
-    channel_desc = ft.TextField(label="Channel description")
-
+    
+    # Channels panel
     channels_panel = ft.Container(
         content=ft.Column([
             ft.Text("💬 Channels", size=24, weight="bold"),
             ft.Text("Create, join, or view channel conversations below.", size=14, italic=True, color=ft.Colors.GREY_600),
             ft.Divider(),
-
             # Input fields
             ft.Text("Create or Join a Channel", size=16, weight="w600"),
             ft.Row([
                 channel_name,
                 channel_desc
             ], spacing=10),
-
             ft.Row([
                 ft.ElevatedButton("List Channels", icon=ft.Icons.LIST, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_LIST_request())),
                 ft.ElevatedButton("Create Channel", icon=ft.Icons.ADD, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_CREATE_request(channel_name.value, channel_desc.value))),
                 ft.ElevatedButton("Join", icon=ft.Icons.LOGIN, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_JOIN_request(channel_name.value))),
                 ft.ElevatedButton("Leave", icon=ft.Icons.LOGOUT, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_LEFT_request(channel_name.value))),
             ], spacing=10),
-
             ft.Divider(),
-
             ft.Text("📝 Send a Message", size=16, weight="w600"),
             ft.Row([
                 input_box,
                 send_button
             ], spacing=10),
-
             ft.Divider(),
-
             ft.Text("📡 Channel Activity", size=16, weight="w600"),
             ft.Container(
                 content=output_list_channels,
@@ -299,12 +363,12 @@ def flet_main(page: ft.Page):
         expand=True
     )
 
+    # DM panel
     dm_panel = ft.Container(
         content=ft.Column([
             ft.Text("✉️ Direct Messages", size=24, weight="bold"),
             ft.Text("Send and receive private messages from other users.", size=14, italic=True, color=ft.Colors.GREY_600),
             ft.Divider(),
-
             # User selection & message input
             ft.Text("Send a New Message", size=16, weight="w600"),
             ft.Row([
@@ -315,14 +379,11 @@ def flet_main(page: ft.Page):
                     on_click=lambda e: send_dm_to_selected()
                 )
             ], spacing=10),
-
             dm_input_field,
-
             ft.Divider(),
-
             # Inbox display
             ft.Text("📥 Inbox", size=16, weight="w600"),
-            ft.Container(content=dm_output_list, padding=10, bgcolor=PRIMARY_BG, border_radius=10, expand=True)
+            ft.Container(content=output_list_dm, padding=10, bgcolor=PRIMARY_BG, border_radius=10, expand=True)
         ]),
         padding=20,
         bgcolor=PRIMARY_BG,
@@ -333,21 +394,6 @@ def flet_main(page: ft.Page):
 
     content_area = ft.Column(controls=[my_username_panel], expand=True)
 
-    async def show_banner_wrapper():
-        await show_error_banner_async("Select a user and type a message.")
-
-    def send_dm_to_selected():
-        user = dm_user_dropdown.value
-        message = dm_input_field.value.strip()
-
-        if user and message:
-            # Send the DM (let server validate)
-            protocol.send(protocol.builder.USER_MESSAGE_request(user, message))
-            dm_input_field.value = ""
-            page.update()
-        else:
-            page.run_task(show_banner_wrapper)
-
     def switch_panel(index):
         content_area.controls.clear()
         match index:
@@ -357,6 +403,7 @@ def flet_main(page: ft.Page):
             case 3: content_area.controls.append(dm_panel)
         page.update()
 
+    # Side navigation rail
     nav_rail = ft.NavigationRail(
         selected_index=0,
         label_type=ft.NavigationRailLabelType.ALL,
@@ -378,6 +425,7 @@ def flet_main(page: ft.Page):
         ], expand=True)
     )
 
+    # To reset list of active users
     def reset_and_list_users():
         nonlocal user_offset
         user_offset = 0
@@ -392,7 +440,7 @@ def flet_main(page: ft.Page):
 
         page.update()
 
-    # === Shutdown Dialog ===
+    # Shutdown dialog
     def show_modal_shutdown_warning():
         print("Shutdown dialog triggered")
         page.open(shutdown_dialog)
@@ -438,10 +486,11 @@ def flet_main(page: ft.Page):
     response_handler = ResponseHandler(
         ui_callbacks={
             'channel_event': append_output_channels,
-            'user_event': handle_user_list_update,
+            'user_event': handle_user_event,
             'self_event': append_output_username,
             'error': lambda msg: asyncio.create_task(show_error_banner_async(f"{msg}")),
             'shutdown': lambda msg=None: asyncio.create_task(show_shutdown_async()),
+            'ok': lambda msg: handle_user_event(msg),
         }, 
     )
 
