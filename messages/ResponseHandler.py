@@ -49,6 +49,7 @@ class ResponseHandler:
 
     def handle(self, data):
         '''Ensures data is decoded once and correctly handled'''
+        print(f"[DEBUG] Raw data received in ResponseHandler: {data}")
         if isinstance(data, dict):
             decoded = data
         else:
@@ -108,8 +109,33 @@ class ResponseHandler:
     def handle_CONNECT_or_DISCONNECT(self, data):
         self.session = data['session']
         self.username = data.get('username', self.username)
+        welcome_msg = data.get('message', '')
+
+        # Extract number of users (optional)
+        user_count = "unknown"
+        if "currently" in welcome_msg:
+            try:
+                user_count = welcome_msg.split("currently")[1].split("users")[0].strip()
+            except:
+                pass
+
+        if 'welcome' in self.ui_callbacks:
+            self.ui_callbacks['welcome'](
+                f"✅ Welcome! You are connected as {self.username}. {user_count} users online."
+            )
+
+        if 'status' in self.ui_callbacks:
+            self.ui_callbacks['status'](
+                f"Connected | {user_count} users online"
+            )
+
+        self.send_to_ui('self_event', f"Session {self.session} established.")
+
+
+        '''self.session = data['session']
+        self.username = data.get('username', self.username)
         message = f"Connected (session: {self.session}) as {self.username}"
-        self.send_to_ui('self_event', message)
+        self.send_to_ui('self_event', message)'''
 
         '''self.session = data['session']
         self.username = data.get('username',self.username)
@@ -128,7 +154,21 @@ class ResponseHandler:
 
         # Special case: you just sent a DM
         if request_type == 12:  # USER_MESSAGE
+            to_username = request.get("to_username")
+            message = request.get("message")
+            if to_username and message:
+                formatted = f"🟣 You to {to_username}: {message}"
+                self.send_to_ui("user_event", formatted)
+        else:
             self.send_to_ui('self_event', "Server successfully processed request.")
+        '''request = self.latest_response  # still stores the last message sent
+        request_type = request.get("request_type")
+
+        # Special case: you just sent a DM
+        if request_type == 12:  # USER_MESSAGE
+            self.send_to_ui('self_event', "Server successfully processed request.")'''
+
+
         '''request = self.latest_response  # still stores the last message sent
         request_type = request.get("request_type")
 
@@ -185,9 +225,13 @@ class ResponseHandler:
     def handle_CHANNEL_LIST_response(self, data):
         channels = "\n".join(data['channels'])
         message = f"Channel List:\n{channels}"
-        if data.get('next_page'):
-            message += "\n... more channels available."
+        '''if data.get('next_page'):
+            message += "\n... more channels available."'''
         self.send_to_ui('channel_event', message)
+
+        # If more channels exist, trigger the UI to request next page
+        if data.get('next_page'):
+            self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
 
         '''print("Channel List:")
         for channel in data['channels']:
@@ -228,12 +272,31 @@ class ResponseHandler:
         '''print(f"Username Change {data['old_username']} to {data['new_username']}")'''
 
     def handle_USER_LIST_response(self, data):
-        print("Received users:", data['users'])
+        users = data.get("users", [])
+        print(f"[DEBUG] Received users: {users}")
+        if "user_list" in self.ui_callbacks:
+            self.ui_callbacks["user_list"](users)
+            print("[DEBUG] Calling user_list callback...")
+        if data.get("next_page"):
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")
+        print("[DEBUG] handle_USER_LIST_response done")
+        '''users = data.get("users", [])
+        if "user_list" in self.ui_callbacks:
+            print("[DEBUG] Calling user_list callback...")
+            self.ui_callbacks["user_list"](users)
+        
+        if data.get('next_page'):
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")'''
+
+
+        '''print("Received users:", data['users'])
         users = "\n".join(data['users'])
         self.send_to_ui('user_event', f"User List:\n{users}")
 
         if data.get('next_page'):
-            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")'''
+        
+
         '''users = "\n".join(data['users'])
         message = f"👥 User List:\n{users}"
         if data.get('next_page'):

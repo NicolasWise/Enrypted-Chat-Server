@@ -97,7 +97,7 @@ def create_initiation_message():
     print("=== Initiation Message Construction ===")
 
     # static keys
-    client_private_key_b64 = "LxrqSJpCnazQCQQakt/4ak20Zv5PfektnmTQrhjX7Zs="
+    client_private_key_b64 = "MLD+2orAWmuJ7Yf9dNVxRoYiV5etERP/B5kxW0SZEwk="
     server_public_key_b64 = "ZixewENi85M3vxEUIu0TC5/nrzuUsHAT4ZTdhc8BC0M=" 
 
     client_private_key = base64.b64decode(client_private_key_b64)

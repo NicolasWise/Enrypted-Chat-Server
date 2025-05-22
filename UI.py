@@ -7,10 +7,8 @@ import time
 from ChatClientProtocol import ChatClientProtocol
 from ChatClientProtocol import ping_loop
 
-# Protocol and Messages imports
-from messages.MessageBuilder import MessageBuilder
+# Protocol imports
 from messages.ResponseHandler import ResponseHandler
-from protocol.Codec import Codec
 
 # UI Colours
 PRIMARY_BG = ft.Colors.BLUE_GREY_50
@@ -43,8 +41,12 @@ def start_async_client(ui_callback, on_ready):
 
 # MAIN UI CONTROLS
 def flet_main(page: ft.Page):
+    # Global variables
     global global_last_dm_target, global_last_dm_message
     current_users = []
+    channel_offset = 0
+    protocol = None
+    user_offset = 0 
 
     page.title = "Chat Client"
     page.theme_mode = ft.ThemeMode.LIGHT
@@ -64,8 +66,21 @@ def flet_main(page: ft.Page):
     )
     page.dialog = shutdown_dialog
 
-    protocol = None
-    user_offset = 0 
+    def show_welcome_toast(message):
+        page.snack_bar = ft.SnackBar(
+        content=ft.Text(message, color=ft.Colors.WHITE),
+        bgcolor=ft.Colors.TEAL,
+        duration=3000,  # Auto-hide after 3 seconds
+        behavior=ft.SnackBarBehavior.FLOATING,  # Doesn't push content down
+        show_close_icon=True,
+        dismiss_direction=ft.DismissDirection.HORIZONTAL
+        )
+        page.snack_bar.open = True
+        page.update()
+
+    def update_status(message):
+        status_text.value = message
+        page.update()
 
     input_box = ft.TextField(label="Message", expand=True)
     send_button = ft.ElevatedButton(text="Send", disabled=True)
@@ -153,6 +168,28 @@ def flet_main(page: ft.Page):
         output_list_username.controls.append(ft.Text(text, selectable=True))
         page.update()
 
+    # For populating dropdown on available users to dm
+    def populate_user_dropdowns(user_list):
+        print("Calling populate dropdown")
+        nonlocal user_offset
+        if user_offset == 0:
+            print(current_users)
+            current_users.clear()
+            userinfo_dropdown.options.clear()
+            dm_user_dropdown.options.clear()
+            output_list_users.controls.clear()
+
+        for username in user_list:
+            if username not in current_users and username != response_handler.username:
+                print(current_users)
+                print(username)
+                current_users.append(username)
+                print(current_users)
+                userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
+                dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
+                output_list_users.controls.append(ft.Text(username, selectable=True))
+        page.update()
+
     # For handling DMs, displaying who is a username, and populating users who can be DMd
     def handle_user_event(text):
         # Handling DMs:
@@ -169,12 +206,13 @@ def flet_main(page: ft.Page):
             try:
                 _, content = text.split(": ", 1)
                 timestamp = time.strftime("%H:%M")
-                output_list_dm.control.append(sent_dm_bubble(content, timestamp))
+                output_list_dm.controls.append(sent_dm_bubble(content, timestamp))
                 page.update()
             except Exception as e:
                 print("Failed to parse outgoing DM:", e)
         elif text.startswith("User List") or text=="[TRIGGER_NEXT_USER_PAGE]" or text.startswith("WHOIS"):
             handle_user_list_update(text)
+            page.update()
         else:
             output_list_username.controls.append(ft.Text(text, selectable=True))
             page.update()
@@ -221,14 +259,37 @@ def flet_main(page: ft.Page):
             if username not in current_users and username != response_handler.username:
                 current_users.append(username)
                 userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-                # if username.startswith("clear"):
                 dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
                 output_list_users.controls.append(ft.Text(username, selectable=True))
         page.update()
 
     # Handles channel output
     def append_output_channels(text):
-        output_list_channels.controls.append(ft.Text(text, selectable=True))
+        nonlocal channel_offset
+
+        if text == "[TRIGGER_NEXT_CHANNEL_PAGE]":
+            channel_offset += 10  # each page has 10 channels
+            protocol.send(protocol.builder.CHANNEL_LIST_request(offset=channel_offset))
+            return
+
+        lines = text.splitlines()
+        for line in lines:
+            if line.startswith("Channel List:"):
+                continue  # Skip header
+
+            elif line.startswith("Channel Info:"):
+                output_list_channels.controls.append(
+                    ft.Text(line, weight="bold", color=ft.Colors.TEAL_700, selectable=True)
+                )
+            elif line.startswith("Members:"):
+                members = line.replace("Members: ", "").split(", ")
+                for member in members:
+                    output_list_channels.controls.append(
+                        ft.Text(f"👤 {member}", color=ft.Colors.BLUE_GREY_700, selectable=True)
+                    )
+            else:
+                output_list_channels.controls.append(ft.Text(line, selectable=True))
+
         page.update()
 
     def set_username():
@@ -333,7 +394,8 @@ def flet_main(page: ft.Page):
                 channel_desc
             ], spacing=10),
             ft.Row([
-                ft.ElevatedButton("List Channels", icon=ft.Icons.LIST, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_LIST_request())),
+                ft.ElevatedButton("List Channels", icon=ft.Icons.LIST, on_click=lambda e: reset_channel_list()),
+                ft.ElevatedButton("Channel Info", icon=ft.Icons.INFO_OUTLINE, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_INFO_request(channel_name.value))),
                 ft.ElevatedButton("Create Channel", icon=ft.Icons.ADD, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_CREATE_request(channel_name.value, channel_desc.value))),
                 ft.ElevatedButton("Join", icon=ft.Icons.LOGIN, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_JOIN_request(channel_name.value))),
                 ft.ElevatedButton("Leave", icon=ft.Icons.LOGOUT, on_click=lambda e: protocol.send(protocol.builder.CHANNEL_LEFT_request(channel_name.value))),
@@ -414,12 +476,19 @@ def flet_main(page: ft.Page):
         on_change=lambda e: switch_panel(e.control.selected_index),
         bgcolor=PRIMARY_BG,
     )
+    status_text = ft.Text("Connecting...", size=12, italic=True, color=ft.Colors.TEAL)
 
     page.add(
-        ft.Row([
-            nav_rail,
-            ft.VerticalDivider(width=1),
-            content_area
+        ft.Column([
+            status_text,
+            ft.Row([
+                nav_rail,
+                ft.VerticalDivider(width=1),
+                content_area
+            ], expand=True),
+            ft.Row([
+                ft.ElevatedButton("Shutdown", on_click=lambda e: show_modal_shutdown_warning())
+            ], alignment=ft.MainAxisAlignment.END),
         ], expand=True)
     )
 
@@ -438,6 +507,14 @@ def flet_main(page: ft.Page):
 
         page.update()
 
+    # To reset list of channels
+    def reset_channel_list():
+        nonlocal channel_offset
+        channel_offset = 0
+        output_list_channels.controls.clear()
+        protocol.send(protocol.builder.CHANNEL_LIST_request(offset=channel_offset))
+        page.update()
+
     # Shutdown dialog
     def show_modal_shutdown_warning():
         print("Shutdown dialog triggered")
@@ -449,11 +526,11 @@ def flet_main(page: ft.Page):
     def shutdown_app():
         page.window.destroy()
 
-    page.add(
+    '''page.add(
         ft.Row([
             ft.ElevatedButton("Shutdown", on_click=lambda e: show_modal_shutdown_warning())
         ], alignment=ft.MainAxisAlignment.END)
-    )
+    )'''
 
     def send_message(e=None):
         msg = input_box.value
@@ -472,23 +549,28 @@ def flet_main(page: ft.Page):
         page.update()
 
         async def wait_and_request_user_list():
-        # Wait until the session is initialised
+            # Wait for both session AND a small delay to allow server-side readiness
             while not protocol.builder.session:
                 await asyncio.sleep(0.05)
-            # Now send the request
+            await asyncio.sleep(1)  # Give handshake & server response setup some breathing room
+            print("[DEBUG] Requesting initial user list...")
             protocol.send(protocol.builder.USER_LIST_request(offset=0))
 
         page.run_task(wait_and_request_user_list)
+        page.update()
 
     # Handling all 'tabs' and their outputs
     response_handler = ResponseHandler(
         ui_callbacks={
             'channel_event': append_output_channels,
             'user_event': handle_user_event,
+            'user_list': populate_user_dropdowns, 
             'self_event': append_output_username,
             'error': lambda msg: asyncio.create_task(show_error_banner_async(f"{msg}")),
             'shutdown': lambda msg=None: asyncio.create_task(show_shutdown_async()),
             'ok': lambda msg: handle_user_event(msg),
+            'welcome': lambda msg: show_welcome_toast(msg),
+            'status': lambda msg: update_status(msg), 
         }, 
     )
 
