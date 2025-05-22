@@ -42,40 +42,29 @@ def start_async_client(ui_callback, on_ready):
 # MAIN UI CONTROLS
 def flet_main(page: ft.Page):
     # Global variables
-    global global_last_dm_target, global_last_dm_message
     current_users = []
+    pending_dm = {"to": None, "message": None, "acknowledged": False}
     channel_offset = 0
     protocol = None
     user_offset = 0 
+    pending_shutdown = False
 
     page.title = "Chat Client"
     page.theme_mode = ft.ThemeMode.LIGHT
     page.theme = ft.Theme(color_scheme_seed=ft.Colors.BLUE_GREY)
     page.padding = 10
 
-    # Display shut modal dialog
-    shutdown_dialog = ft.AlertDialog(
-        modal=True,
-        title=ft.Text("Confirm Shutdown"),
-        content=ft.Text("Are you sure you want to exit?"),
-        actions=[
-            ft.OutlinedButton("Cancel", on_click=lambda e: close_modal()),
-            ft.TextButton("Exit", on_click=lambda e: shutdown_app()),
-        ],
-        actions_alignment=ft.MainAxisAlignment.END
-    )
-    page.dialog = shutdown_dialog
-
+    # Shows initial welcome message
     def show_welcome_toast(message):
-        page.snack_bar = ft.SnackBar(
-        content=ft.Text(message, color=ft.Colors.WHITE),
-        bgcolor=ft.Colors.TEAL,
-        duration=3000,  # Auto-hide after 3 seconds
-        behavior=ft.SnackBarBehavior.FLOATING,  # Doesn't push content down
-        show_close_icon=True,
-        dismiss_direction=ft.DismissDirection.HORIZONTAL
-        )
-        page.snack_bar.open = True
+        snack_bar = ft.SnackBar(
+            content=ft.Text(message, color=ft.Colors.WHITE),
+            bgcolor=ft.Colors.TEAL,
+            duration=2000,  # Auto-hide after 3 seconds
+            behavior=ft.SnackBarBehavior.FLOATING,  # Doesn't push content down
+            show_close_icon=True,
+            dismiss_direction=ft.DismissDirection.HORIZONTAL
+            )
+        page.open(snack_bar)
         page.update()
 
     def update_status(message):
@@ -87,8 +76,8 @@ def flet_main(page: ft.Page):
 
     # Banner for errors
     banner = ft.Banner(
-        bgcolor=ft.Colors.RED_100,
-        leading=ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.RED, size=40),
+        bgcolor=ft.Colors.TEAL_100,
+        leading=ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.TEAL, size=40),
         content=ft.Text(""),
         actions=[
             ft.TextButton("Dismiss", on_click=lambda e: page.close(banner)),
@@ -98,9 +87,9 @@ def flet_main(page: ft.Page):
 
     # Input sections
     username_field = ft.TextField(label="Username", prefix_text="")
-    dm_user_dropdown = ft.Dropdown(label="Select user to DM", options=[])
+    dm_user_dropdown = ft.Dropdown(label="Select user to DM", options=[], width=250)
     dm_input_field = ft.TextField(label="Message", multiline=True)
-    userinfo_dropdown = ft.Dropdown(label="Select username for info", options=[])
+    userinfo_dropdown = ft.Dropdown(label="Select username for info", options=[], width=250)
     channel_name = ft.TextField(label="Channel name")
     channel_desc = ft.TextField(label="Channel description")
     # Output sections
@@ -113,15 +102,15 @@ def flet_main(page: ft.Page):
     def sent_dm_bubble(text, timestamp):
         return ft.Container(
             alignment=ft.alignment.center_right,
-            padding=10,
-            margin=ft.margin.only(top=4, bottom=4, left=50),
+            padding=5,
+            margin=ft.margin.only(top=2, bottom=2, left=50),
             bgcolor=ft.Colors.TEAL_300,
             border_radius=10,
             content=ft.Column([
-                ft.Text(text, color=ft.Colors.WHITE),
+                ft.Text(text, color=ft.Colors.WHITE, size=12),
                 ft.Row([
-                    ft.Text(timestamp, size=10, color=ft.Colors.GREY_200),
-                    ft.Icon(ft.Icons.CHECK, size=12, color=ft.Colors.GREY_200)
+                    ft.Text(timestamp, size=9, color=ft.Colors.GREY_200),
+                    ft.Icon(ft.Icons.CHECK, size=10, color=ft.Colors.GREY_200)
                 ], alignment=ft.MainAxisAlignment.END),
             ], tight=True),
         )
@@ -129,15 +118,15 @@ def flet_main(page: ft.Page):
     def received_dm_bubble(sender, text, timestamp):
         return ft.Container(
             alignment=ft.alignment.center_left,
-            padding=10,
-            margin=ft.margin.only(top=4, bottom=4, right=50),
+            padding=5,
+            margin=ft.margin.only(top=2, bottom=2, right=50),
             bgcolor=ft.Colors.BLUE_GREY_100,
             border_radius=10,
             content=ft.Column([
-                ft.Text(f"{sender}:", weight="bold", color=ft.Colors.BLUE_GREY_700),
-                ft.Text(text, color=ft.Colors.BLACK),
+                ft.Text(f"{sender}:", weight="bold", color=ft.Colors.BLUE_GREY_700, size=11),
+                ft.Text(text, color=ft.Colors.BLACK, size=12),
                 ft.Row([
-                    ft.Text(timestamp, size=10, color=ft.Colors.GREY_600),
+                    ft.Text(timestamp, size=9, color=ft.Colors.GREY_600),
                 ], alignment=ft.MainAxisAlignment.END),
             ], tight=True),
         )
@@ -153,10 +142,6 @@ def flet_main(page: ft.Page):
         await asyncio.sleep(2)
         # Close and update page
         page.close(banner)
-        page.update()
-
-    async def show_shutdown_async():
-        page.open(shutdown_dialog)
         page.update()
 
     def who_is_username():
@@ -189,16 +174,28 @@ def flet_main(page: ft.Page):
     # For handling DMs, displaying who is a username, and populating users who can be DMd
     def handle_user_event(text):
         # Handling DMs:
-        if text.startswith("📩 DM from"):
+        if text.startswith("DM from"):
             try:
                 prefix, content = text.split(":", 1)
-                sender = prefix.replace("📩 DM from", "").strip()
+                sender = prefix.replace("DM from", "").strip()
                 timestamp = time.strftime("%H:%M")
                 output_list_dm.controls.append(received_dm_bubble(sender, content, timestamp))
                 page.update()
+
+                # If user is NOT on the DM panel (index 3), show a SnackBar
+                if nav_rail.selected_index != 3:
+                    snack_bar = ft.SnackBar(
+                        content=ft.Text(f"📩 New DM from {sender}", color=ft.Colors.WHITE),
+                        bgcolor=ft.Colors.TEAL_400,
+                        duration=2000,
+                        behavior=ft.SnackBarBehavior.FLOATING,
+                        show_close_icon=True
+                    )
+                    page.open(snack_bar)
+                    page.update()
             except Exception as e:
                 print("Failed to parse incoming DM:", e)
-        elif text.startswith("🟣 You to "):
+        elif text.startswith("You to "):
             try:
                 _, content = text.split(": ", 1)
                 timestamp = time.strftime("%H:%M")
@@ -297,18 +294,24 @@ def flet_main(page: ft.Page):
         await show_error_banner_async("Select a user and type a message.")
 
     def send_dm_to_selected():
-        global global_last_dm_target, global_last_dm_message
         user = dm_user_dropdown.value
         message = dm_input_field.value.strip()
+
         if user and message:
-            # Send the DM (let server validate)
-            global_last_dm_target = user
-            global_last_dm_message = message
+            pending_dm["to"] = user
+            pending_dm["message"] = message
+            pending_dm["acknowledged"] = False
             protocol.send(protocol.builder.USER_MESSAGE_request(user, message))
-            dm_input_field.value = ""
-            page.update()
         else:
             page.run_task(show_banner_wrapper)
+
+    # Ensures outgoing dm is acknowledged before outputting to UI
+    def mark_dm_acknowledged():
+        if pending_dm["to"] and pending_dm["message"]:
+            timestamp = time.strftime("%H:%M")
+            output_list_dm.controls.append(sent_dm_bubble(pending_dm["message"], timestamp))
+            pending_dm["acknowledged"] = True
+            page.update()
 
     # Username panel
     my_username_panel = ft.Container(
@@ -483,7 +486,7 @@ def flet_main(page: ft.Page):
                 content_area
             ], expand=True),
             ft.Row([
-                ft.ElevatedButton("Shutdown", on_click=lambda e: show_modal_shutdown_warning())
+                ft.ElevatedButton("Disconnect", on_click=lambda e: show_modal_shutdown_warning())
             ], alignment=ft.MainAxisAlignment.END),
         ], expand=True)
     )
@@ -512,6 +515,19 @@ def flet_main(page: ft.Page):
         page.update()
 
     # Shutdown dialog
+    # Display shut modal dialog
+    shutdown_dialog = ft.AlertDialog(
+        modal=True,
+        title=ft.Text("Confirm disconnect"),
+        content=ft.Text("Are you sure you want to disconnect?"),
+        actions=[
+            ft.OutlinedButton("Cancel", on_click=lambda e: close_modal()),
+            ft.TextButton("Disconnect", on_click=lambda e: shutdown_app()),
+        ],
+        actions_alignment=ft.MainAxisAlignment.END
+    )
+    page.dialog = shutdown_dialog
+
     def show_modal_shutdown_warning():
         print("Shutdown dialog triggered")
         page.open(shutdown_dialog)
@@ -520,7 +536,29 @@ def flet_main(page: ft.Page):
         page.close(shutdown_dialog)
 
     def shutdown_app():
-        page.window.destroy()
+        nonlocal pending_shutdown
+        pending_shutdown=True
+        protocol.send(protocol.builder.DISCONNECT_request())
+
+    async def show_shutdown_async(msg):
+        page.open(shutdown_dialog)
+        page.update()
+        print(msg)
+        snack_bar = ft.SnackBar(
+            content=ft.Text(msg),
+            bgcolor=ft.Colors.BLUE_GREY_300,
+            duration=3000,
+            behavior=ft.SnackBarBehavior.FLOATING,
+            show_close_icon=True
+        )
+        page.close(shutdown_dialog)
+        page.open(snack_bar)
+        page.update()
+
+        # Wait and then close if pending shutdown
+        await asyncio.sleep(1)
+        if pending_shutdown:
+            page.window.destroy()
 
     '''page.add(
         ft.Row([
@@ -560,15 +598,15 @@ def flet_main(page: ft.Page):
     # Handling all 'tabs' and their outputs
     response_handler = ResponseHandler(
         ui_callbacks={
-            'channel_event': append_output_channels,
-            'user_event': handle_user_event,
-            'user_list': populate_user_dropdowns, 
-            'self_event': append_output_username,
-            'error': lambda msg: asyncio.create_task(show_error_banner_async(f"{msg}")),
-            'shutdown': lambda msg=None: asyncio.create_task(show_shutdown_async()),
-            'ok': lambda msg: handle_user_event(msg),
-            'welcome': lambda msg: show_welcome_toast(msg),
-            'status': lambda msg: update_status(msg), 
+            'channel_event': append_output_channels, # Add to channel output
+            'user_event': handle_user_event, # Handle different user functions
+            'user_list': populate_user_dropdowns, # Populate dropdown dms
+            'self_event': append_output_username, # Add to username output
+            'error': lambda msg: asyncio.create_task(show_error_banner_async(f"{msg}")), # Display error banner
+            'shutdown': lambda msg=None: asyncio.create_task(show_shutdown_async(msg)), # Shutdown server
+            'welcome': lambda msg: show_welcome_toast(msg), # Display welcome message
+            'status': lambda msg: update_status(msg), # Display status
+            'ok_acknowledged': mark_dm_acknowledged, # For when dms sent receive ok from server
         }, 
     )
 

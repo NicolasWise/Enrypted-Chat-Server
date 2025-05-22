@@ -22,7 +22,7 @@ class MessageBuilder:
     
     def DISCONNECT_request(self):
         return {
-            'request_type':23,
+            'request_type':2,
             'session': self.session,
             'request_handle':random.randint(0, 2**32-1)
         }
