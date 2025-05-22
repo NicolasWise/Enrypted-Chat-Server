@@ -81,6 +81,7 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
             self.send(connect_msg)
 
     def datagram_received(self, data, addr):
+        print("[DEBUG] datagram_received was triggered!")
         if self.encrypted:
             result = consume_transport_message(
                 message = data,

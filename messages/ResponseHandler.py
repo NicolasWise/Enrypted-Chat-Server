@@ -1,4 +1,5 @@
 from protocol.Codec import Codec
+import asyncio
 
 '''Class responsible for all the possible responses from the server.'''
 class ResponseHandler:
@@ -49,7 +50,6 @@ class ResponseHandler:
 
     def handle(self, data):
         '''Ensures data is decoded once and correctly handled'''
-        print(f"[DEBUG] Raw data received in ResponseHandler: {data}")
         if isinstance(data, dict):
             decoded = data
         else:
@@ -128,6 +128,12 @@ class ResponseHandler:
             self.ui_callbacks['status'](
                 f"Connected | {user_count} users online"
             )
+        
+        async def delayed_initial_userlist():
+            await asyncio.sleep(1.0)
+            if 'user_list' in self.ui_callbacks:
+                self.ui_callbacks['user_list']("AUTO_REQUEST")
+        asyncio.create_task(delayed_initial_userlist())
 
         self.send_to_ui('self_event', f"Session {self.session} established.")
 

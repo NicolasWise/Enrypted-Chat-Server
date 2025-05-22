@@ -170,24 +170,20 @@ def flet_main(page: ft.Page):
 
     # For populating dropdown on available users to dm
     def populate_user_dropdowns(user_list):
-        print("Calling populate dropdown")
+        if user_list == "AUTO_REQUEST":
+            protocol.send(protocol.builder.USER_LIST_request(offset=0))
+            
         nonlocal user_offset
         if user_offset == 0:
-            print(current_users)
             current_users.clear()
             userinfo_dropdown.options.clear()
             dm_user_dropdown.options.clear()
-            output_list_users.controls.clear()
 
         for username in user_list:
             if username not in current_users and username != response_handler.username:
-                print(current_users)
-                print(username)
                 current_users.append(username)
-                print(current_users)
                 userinfo_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
                 dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
-                output_list_users.controls.append(ft.Text(username, selectable=True))
         page.update()
 
     # For handling DMs, displaying who is a username, and populating users who can be DMd
@@ -552,10 +548,12 @@ def flet_main(page: ft.Page):
             # Wait for both session AND a small delay to allow server-side readiness
             while not protocol.builder.session:
                 await asyncio.sleep(0.05)
-            await asyncio.sleep(1)  # Give handshake & server response setup some breathing room
+            await asyncio.sleep(2)  # Give handshake & server response setup some breathing room
             print("[DEBUG] Requesting initial user list...")
             protocol.send(protocol.builder.USER_LIST_request(offset=0))
-
+            '''print("[DEBUG] Manually calling test callback")
+            network_callback({"response_type": 35, "users": ["user1", "user2"]})
+'''
         page.run_task(wait_and_request_user_list)
         page.update()
 
