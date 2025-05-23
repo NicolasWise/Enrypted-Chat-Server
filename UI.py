@@ -302,6 +302,7 @@ def flet_main(page: ft.Page):
             pending_dm["message"] = message
             pending_dm["acknowledged"] = False
             protocol.send(protocol.builder.USER_MESSAGE_request(user, message))
+            dm_input_field.value = ""
         else:
             page.run_task(show_banner_wrapper)
 
@@ -575,6 +576,13 @@ def flet_main(page: ft.Page):
 
     send_button.on_click = send_message
     input_box.on_submit = send_message
+
+    async def keep_ui_alive():
+        while True:
+            await asyncio.sleep(300)  # every 5 mins
+            status_text.value += " "  # just poke the UI
+            page.update()
+    page.run_task(keep_ui_alive)
 
     def on_protocol_ready(proto):
         nonlocal protocol, user_offset
