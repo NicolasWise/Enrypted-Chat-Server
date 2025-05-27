@@ -212,7 +212,10 @@ class ResponseHandler:
 
 
     def handle_CHANNEL_CREATE_response(self, data):
-        message = f"Channel Created: {data.get('channel')} - {data.get('description')}"
+        if not data.get('description'):
+            message = f"You created channel {data.get('channel')}"
+        else:
+            message = f"You created channel {data.get('channel')} - {data.get('description')}"
         self.send_to_ui('channel_event', message)
 
         '''print(f"Channel Created: {data.get('channel')} - {data.get('description')}")

@@ -347,21 +347,18 @@ def flet_main(page: ft.Page):
                         output_list_channels_messages.controls.append(
                             render_channel_message(sender.strip(), message.strip(), timestamp, is_self=False)
                         )
-                    '''if msg_content.startswith(f"{response_handler.username}:"):
-                        # It's your own message, which you've already displayed manually
-                        return
-                    timestamp = time.strftime("%H:%M")
-                    output_list_channels_messages.controls.append(
-                        ft.Container(
-                            content=ft.Text(f"{msg_content} ({timestamp})", selectable=True),
-                            padding=5
-                        )
-                    )'''
                     page.update()
                 return
             except Exception as e:
                 print("Error parsing channel message:", e)
                 return
+            
+        if text.startswith("You created channel"):
+            line = text
+            output_list_channels_messages.controls.append(
+                    ft.Text(line, italic=True, color=ft.Colors.GREY_600, selectable=True))
+            page.update()
+            return
 
         lines = text.splitlines()
         for line in lines:
