@@ -1,4 +1,5 @@
 from protocol.Codec import Codec
+import asyncio
 
 '''Class responsible for all the possible responses from the server.'''
 class ResponseHandler:
@@ -9,7 +10,8 @@ class ResponseHandler:
         self.username = None
         self.ui_callbacks = ui_callbacks or {} # for UI displays
         self.response_handlers = {
-            22: self.handle_CONNECT_or_DISCONNECT,
+            22: self.handle_CONNECT_response,
+            23: self.handle_DISCONNECT_response,
             24: self.handle_PING_response,
             20: self.handle_ERROR_response,
             21: self.handle_OK_response,
@@ -38,14 +40,6 @@ class ResponseHandler:
             self.ui_callbacks[category](message)
         else:
             print(f"[{category.upper()}] {message}")
-    
-    def send_to_ui_multi(self, categories, message):
-        '''Generic method for displaying messages to certain UIs'''
-        for category in categories:
-            if category in self.ui_callbacks:
-                self.ui_callbacks[category](message)
-            else:
-                print(f"[{category.upper()}] {message}")
 
     def handle(self, data):
         '''Ensures data is decoded once and correctly handled'''
@@ -63,18 +57,11 @@ class ResponseHandler:
             return
 
         self.latest_response = decoded
+        
 
         response_type = decoded.get('response_type')
         response_handle = decoded.get('response_handle')
-
-        if response_handle is None:
-            #print("Unsolicited Message")
-            message = decoded.get("message")
-            sender = decoded.get("from_username")
-
-            if message and sender:
-                formatted = f"📩 DM from {sender}: {message}"
-                self.send_to_ui("user_event", formatted)
+        print(f"[DEBUG] Dispatching response_type {response_type} with data: {decoded}")
 
         handler = self.response_handlers.get(response_type)
         if handler:
@@ -105,16 +92,56 @@ class ResponseHandler:
             print("Unhandled response type", response_type, decoded)'''
 
 
-    def handle_CONNECT_or_DISCONNECT(self, data):
+    def handle_CONNECT_response(self, data):
         self.session = data['session']
         self.username = data.get('username', self.username)
+        msg = data.get('message', '')
+
+        # Extract number of users (optional)
+        user_count = "unknown"
+        if "currently" in msg:
+            try:
+                user_count = msg.split("currently")[1].split("users")[0].strip()
+            except:
+                pass
+
+            if 'welcome' in self.ui_callbacks:
+                self.ui_callbacks['welcome'](
+                    f"Welcome! You are connected as {self.username}. {user_count} users online."
+                )
+
+            if 'status' in self.ui_callbacks:
+                self.ui_callbacks['status'](
+                    f"Connected | {user_count} users online"
+                )
+            
+            async def delayed_initial_lists():
+                await asyncio.sleep(0.1)
+                if 'user_list' in self.ui_callbacks:
+                    self.ui_callbacks['user_list']("AUTO_REQUEST")
+                if 'channel_list' in self.ui_callbacks:
+                    self.ui_callbacks['channel_list']("AUTO_REQUEST")
+            asyncio.create_task(delayed_initial_lists())
+
+            self.send_to_ui('self_event', f"Session {self.session} established.")
+        else:
+            self.send_to_ui("error", msg)
+
+
+        '''self.session = data['session']
+        self.username = data.get('username', self.username)
         message = f"Connected (session: {self.session}) as {self.username}"
-        self.send_to_ui('self_event', message)
+        self.send_to_ui('self_event', message)'''
 
         '''self.session = data['session']
         self.username = data.get('username',self.username)
         print("Connected Session: ", self.session, " Username: ", self.username)
         print(data.get('message'))'''
+
+    def handle_DISCONNECT_response(self, data):
+        message = data.get('message', 'Disconnected.')
+        self.send_to_ui('shutdown', message)
+        self.session = None
 
     def handle_PING_response(self, data):
         self.session = data['session']
@@ -123,12 +150,43 @@ class ResponseHandler:
         print(f"PING acknowledged by server (session {self.session})")'''
 
     def handle_OK_response(self, data):
-        self.send_to_ui('self_event', "Server successfully processed request.")
+        if 'ok_acknowledged' in self.ui_callbacks:
+            self.ui_callbacks['ok_acknowledged']()
+            self.send_to_ui('self_event', "Server successfully processed request")
+        else:
+            self.send_to_ui('self_event', "Server successfully processed request")
+
+        '''request = self.latest_response  # still stores the last message sent
+        request_type = request.get("request_type")
+
+        # Special case: you just sent a DM
+        if request_type == 12:  # USER_MESSAGE
+            self.send_to_ui('self_event', "Server successfully processed request.")'''
+
+
+        '''request = self.latest_response  # still stores the last message sent
+        request_type = request.get("request_type")
+
+        # Special case: you just sent a DM
+        if request_type == 12:  # USER_MESSAGE
+            to_username = request.get("to_username")
+            message = request.get("message")
+            if to_username and message:
+                formatted = f"🟣 You to {to_username}: {message}"
+                self.send_to_ui("user_event", formatted)
+
+        else:
+            self.send_to_ui('self_event', "Server successfully processed request.")'''
+        '''self.send_to_ui('self_event', "Server successfully processed request.")'''
         '''print("OK: Server successfully processed request.")'''
 
     def handle_ERROR_response(self,data):
         error_msg = data.get('error', 'No error message provided.')
-        self.send_to_ui('error', error_msg)
+        if error_msg == "Session not found":
+            # Force shutdown
+            self.send_to_ui('shutdown', error_msg)
+        else:
+            self.send_to_ui('error', error_msg)
         # self.send_to_ui('self_event', f"Error from server: {error_msg}", True)
         '''print("Error from server:")
         print(data.get('error', 'No error message provided.'))'''
@@ -147,14 +205,17 @@ class ResponseHandler:
 
     def handle_SERVER_MESSAGE_response(self, data):
         message = f"Server message: {data.get('message')}"
-        self.send_to_ui('self_event', message, broadcast=True) # broadcasts to all UIs
+        self.send_to_ui('self_event', message) # broadcasts to all UIs
 
         '''print(f"Server message: {data.get('message')}")'''
         # print(message)
 
 
     def handle_CHANNEL_CREATE_response(self, data):
-        message = f"Channel Created: {data.get('channel')} - {data.get('description')}"
+        if not data.get('description'):
+            message = f"You created channel {data.get('channel')}"
+        else:
+            message = f"You created channel {data.get('channel')} - {data.get('description')}"
         self.send_to_ui('channel_event', message)
 
         '''print(f"Channel Created: {data.get('channel')} - {data.get('description')}")
@@ -165,10 +226,15 @@ class ResponseHandler:
 
     def handle_CHANNEL_LIST_response(self, data):
         channels = "\n".join(data['channels'])
-        message = f"Channel List:\n{channels}"
-        if data.get('next_page'):
-            message += "\n... more channels available."
-        self.send_to_ui('channel_event', message)
+        if len(channels)==0:
+            self.send_to_ui('channel_event', "There are currently no active channels, create one to start chatting!")
+        else:
+            message = f"Channel List:\n{channels}"
+            self.send_to_ui('channel_event', message)
+
+            # If more channels exist, trigger the UI to request next page
+            if data.get('next_page'):
+                self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
 
         '''print("Channel List:")
         for channel in data['channels']:
@@ -209,12 +275,28 @@ class ResponseHandler:
         '''print(f"Username Change {data['old_username']} to {data['new_username']}")'''
 
     def handle_USER_LIST_response(self, data):
-        print("Received users:", data['users'])
+        users = data.get("users", [])
+        if "user_list" in self.ui_callbacks:
+            self.ui_callbacks["user_list"](users)
+        if data.get("next_page"):
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")
+        '''users = data.get("users", [])
+        if "user_list" in self.ui_callbacks:
+            print("[DEBUG] Calling user_list callback...")
+            self.ui_callbacks["user_list"](users)
+        
+        if data.get('next_page'):
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")'''
+
+
+        '''print("Received users:", data['users'])
         users = "\n".join(data['users'])
         self.send_to_ui('user_event', f"User List:\n{users}")
 
         if data.get('next_page'):
-            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")
+            self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")'''
+        
+
         '''users = "\n".join(data['users'])
         message = f"👥 User List:\n{users}"
         if data.get('next_page'):
@@ -228,7 +310,7 @@ class ResponseHandler:
             print("More users available...")'''
 
     def handle_USER_MESSAGE_response(self, data):
-        message = f"📩 DM from {data['from_username']}: {data['message']}"
+        message = f"DM from {data['from_username']}: {data['message']}"
         self.send_to_ui('user_event', message)
 
         '''print(f"DM from {data['from_username']} {data['message']}")'''
