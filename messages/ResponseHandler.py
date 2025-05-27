@@ -40,14 +40,6 @@ class ResponseHandler:
             self.ui_callbacks[category](message)
         else:
             print(f"[{category.upper()}] {message}")
-    
-    def send_to_ui_multi(self, categories, message):
-        '''Generic method for displaying messages to certain UIs'''
-        for category in categories:
-            if category in self.ui_callbacks:
-                self.ui_callbacks[category](message)
-            else:
-                print(f"[{category.upper()}] {message}")
 
     def handle(self, data):
         '''Ensures data is decoded once and correctly handled'''
@@ -70,14 +62,6 @@ class ResponseHandler:
         response_type = decoded.get('response_type')
         response_handle = decoded.get('response_handle')
         print(f"[DEBUG] Dispatching response_type {response_type} with data: {decoded}")
-        if response_handle is None:
-            #print("Unsolicited Message")
-            message = decoded.get("message")
-            sender = decoded.get("from_username")
-
-            if message and sender:
-                formatted = f"DM from {sender}: {message}"
-                self.send_to_ui("user_event", formatted)
 
         handler = self.response_handlers.get(response_type)
         if handler:
@@ -131,11 +115,13 @@ class ResponseHandler:
                     f"Connected | {user_count} users online"
                 )
             
-            async def delayed_initial_userlist():
+            async def delayed_initial_lists():
                 await asyncio.sleep(0.1)
                 if 'user_list' in self.ui_callbacks:
                     self.ui_callbacks['user_list']("AUTO_REQUEST")
-            asyncio.create_task(delayed_initial_userlist())
+                if 'channel_list' in self.ui_callbacks:
+                    self.ui_callbacks['channel_list']("AUTO_REQUEST")
+            asyncio.create_task(delayed_initial_lists())
 
             self.send_to_ui('self_event', f"Session {self.session} established.")
         else:
@@ -196,7 +182,11 @@ class ResponseHandler:
 
     def handle_ERROR_response(self,data):
         error_msg = data.get('error', 'No error message provided.')
-        self.send_to_ui('error', error_msg)
+        if error_msg == "Session not found":
+            # Force shutdown
+            self.send_to_ui('shutdown', error_msg)
+        else:
+            self.send_to_ui('error', error_msg)
         # self.send_to_ui('self_event', f"Error from server: {error_msg}", True)
         '''print("Error from server:")
         print(data.get('error', 'No error message provided.'))'''
@@ -233,14 +223,15 @@ class ResponseHandler:
 
     def handle_CHANNEL_LIST_response(self, data):
         channels = "\n".join(data['channels'])
-        message = f"Channel List:\n{channels}"
-        '''if data.get('next_page'):
-            message += "\n... more channels available."'''
-        self.send_to_ui('channel_event', message)
+        if len(channels)==0:
+            self.send_to_ui('channel_event', "There are currently no active channels, create one to start chatting!")
+        else:
+            message = f"Channel List:\n{channels}"
+            self.send_to_ui('channel_event', message)
 
-        # If more channels exist, trigger the UI to request next page
-        if data.get('next_page'):
-            self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
+            # If more channels exist, trigger the UI to request next page
+            if data.get('next_page'):
+                self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
 
         '''print("Channel List:")
         for channel in data['channels']:
@@ -282,13 +273,10 @@ class ResponseHandler:
 
     def handle_USER_LIST_response(self, data):
         users = data.get("users", [])
-        print(f"[DEBUG] Received users: {users}")
         if "user_list" in self.ui_callbacks:
             self.ui_callbacks["user_list"](users)
-            print("[DEBUG] Calling user_list callback...")
         if data.get("next_page"):
             self.send_to_ui('user_event', "[TRIGGER_NEXT_USER_PAGE]")
-        print("[DEBUG] handle_USER_LIST_response done")
         '''users = data.get("users", [])
         if "user_list" in self.ui_callbacks:
             print("[DEBUG] Calling user_list callback...")
