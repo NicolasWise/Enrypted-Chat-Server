@@ -27,13 +27,11 @@ def DH_Generate():
 
 def AEAD_encrypt(key: bytes, counter: int, plaintext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
-    #nonce = b"0" * 4 + int.to_bytes(counter, 8, "little")
     nonce = b'\x00' * 4 + counter.to_bytes(8, "little")
     return cipher.encrypt(nonce=nonce, data=plaintext, associated_data=aad)
 
 def AEAD_decrypt(key: bytes, counter:int, ciphertext: bytes, aad: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
-    #nonce = b"0" * 4 + int.to_bytes(counter, 8, "little")
     nonce = b'\x00' * 4 + counter.to_bytes(8, "little")
     return cipher.decrypt(nonce=nonce, data=ciphertext, associated_data=aad)
 
@@ -92,9 +90,9 @@ def Timestamp(unix_time=None):
         except struct.error as e:
             print(f"Error packing TAI64N timestamp: {e}")
             return None
+            
 # Handshake Initiation Message
 def create_initiation_message():
-    # print("=== Initiation Message Construction ===")
 
     # static keys
     client_private_key_b64 = "MLD+2orAWmuJ7Yf9dNVxRoYiV5etERP/B5kxW0SZEwk="
@@ -110,36 +108,26 @@ def create_initiation_message():
 
     # intitial chain key (c0)
     chain_key = Hash(construction)
-    # print("chain_key:", chain_key)
 
     # hash = Hash(chain_key || Identifier)
     handshake_hash = Hash(chain_key + identifier)
-    # print("handshake_hash_1:", handshake_hash)
 
     # hash = Hash(hash || S_R_pub)
     handshake_hash = Hash(handshake_hash + server_public_key)
-    # print("handshake_hash_2:", handshake_hash)
 
     # Ephemeral keypair (E_I_priv, E_I_pub) = DH-Generate()
     ephemeral_private, ephemeral_public = DH_Generate()
-    # print("ephemeral_private:", ephemeral_private)
-    # print("ephemeral_public:", ephemeral_public)
 
     # chain_key = Kdf1(chain_key, E_I_pub)
     chain_key = Kdf1(chain_key, ephemeral_public)
-    # print("chain_key after KDF1:", chain_key)
 
     # hash = Hash(hash || E_I_pub)
     handshake_hash = Hash(handshake_hash + ephemeral_public)
-    # print("handshake_hash_3:", handshake_hash)
 
     shared_secret1 = DH(ephemeral_private, server_public_key)
-    # print("shared_secret1:", shared_secret1)
     
     # (chain_key, key1) = Kdf2(chain_key, DH(E_I_priv, S_R_pub))
     chain_key, key1 = Kdf2(chain_key, shared_secret1)
-    # print("chain_key after DH1:", chain_key)
-    # print("key1:", key1)
 
     # AEAD encryption
     msg_static = AEAD_encrypt(
@@ -148,35 +136,25 @@ def create_initiation_message():
         plaintext=client_public_key,
         aad=handshake_hash
     )
-    # print("msg_static:", msg_static)
 
     # hash = Hash(hash || msg_static)
     handshake_hash = Hash(handshake_hash + msg_static)
-    # print("handshake_hash_4:", handshake_hash)
-
+ 
     # DH(client_static, server_static)
     shared_secret2 = DH(client_private_key, server_public_key)
-    # print("shared_secret2:", shared_secret2)
 
     # (chain_key, key2) = Kdf2(chain_key, DH(S_I_priv, S_R_pub))
     chain_key, key2 = Kdf2(chain_key, shared_secret2)
-    # print("chain_key after DH2:", chain_key)
-    # print("key2:", key2)
 
     # AEAD encrypt timestamp 
     timestamp_bytes = Timestamp()
-    # print("timestamp:", timestamp_bytes)
-
     msg_timestamp = AEAD_encrypt(key2, 0, timestamp_bytes, handshake_hash)
-    # print("msg_timestamp:", msg_timestamp)
-
+  
     # hash = Hash(hash || msg_timestamp)
     handshake_hash = Hash(handshake_hash + msg_timestamp)
-    # print("handshake_hash_5:", handshake_hash)
 
     # Build message core 
     sender_index = os.urandom(4) # randomly set sender index
-    # print("sender_index:", sender_index)
 
     message_core = (
         b'\x01' +                  # Message type
@@ -186,17 +164,13 @@ def create_initiation_message():
         msg_static +
         msg_timestamp
     )
-    # print("message_core:", message_core)
-    # print("message_core length:", len(message_core))
 
     # compute MAC1
     mac1 = compute_mac1(server_public_key, message_core)
-    # print("mac1:", mac1)
     mac2 = b'\x00'*16 # mac 2 set to 0's
 
     # add MAC1, MAC2 to core message
     final_msg = message_core + mac1 + mac2
-    # print("Final initiation message:", final_msg)
 
     return final_msg, ephemeral_private, client_private_key, chain_key, handshake_hash # what do we return here?
 
@@ -242,54 +216,36 @@ def consume_responder_message(response_bytes, E_I_priv, client_private_key, chai
     encrypted_empty = response_bytes[44:60]          # Encrypted empty message (16 bytes)
     mac1 = response_bytes[60:76]                     # Last 16 bytes
 
-    # print("E_R_pub:", E_R_pub)
-    # print("Encrypted empty:", encrypted_empty)
-    # print("MAC1:", mac1.hex())
-
     # Mix E_R_pub into chain key
     chain_key = Kdf1(chain_key, E_R_pub)
-    # print("chain_key after E_R_pub:", chain_key.hex())
 
     # Mix E_R_pub into handshake hash
     handshake_hash = Hash(handshake_hash + E_R_pub)
-    # print("handshake_hash after E_R_pub:", handshake_hash.hex())
 
     # DH(E_I_priv, E_R_pub)
     shared1 = DH(E_I_priv, E_R_pub)
     chain_key = Kdf1(chain_key, shared1)
-    # print("chain_key after DH(E_I_priv, E_R_pub):", chain_key.hex())
 
     # DH(client_static_priv, E_R_pub)
     shared2 = DH(client_private_key, E_R_pub)
     chain_key = Kdf1(chain_key, shared2)
-    # print("chain_key after DH(S_I_priv, E_R_pub):", chain_key.hex())
 
     # Derive (chain_key, tmp, key3)
-    #chain_key, tmp, key3 = Kdf3(chain_key, b'')
     q =b'\x00'*32
     chain_key, tmp, key3 = Kdf3(chain_key, q)
-    # print("tmp:", tmp)
-    # print("key3:", key3)
 
     # Mix tmp into handshake hash
     handshake_hash = Hash(handshake_hash + tmp)
-    # print("handshake_hash after tmp:", handshake_hash.hex())
-
+   
     # AEAD decryption of empty payload
     try:
         decrypted = AEAD_decrypt(key3, 0, encrypted_empty, handshake_hash)
-    
-        # print("✅ Decrypted responder payload (should be empty):", decrypted)
-        #finalize_transport_keys(decrypted)
     except Exception as e:
         print("❌ Decryption failed:", e)
         return None
 
     # Final handshake hash = Hash(handshake_hash || msg_empty)
     handshake_hash = Hash(handshake_hash + decrypted)
-    # print("✅ Updated handshake_hash:", handshake_hash)
-
-    #finalize_transport_keys(chain_key)
 
     return {
         "chain_key": chain_key,
@@ -301,17 +257,10 @@ def consume_responder_message(response_bytes, E_I_priv, client_private_key, chai
 # Derives transport keys and resets counters. Should be called after responder message is processed.
 def finalize_transport_keys(chain_key: bytes):
     
-    # print(chain_key)
     T_send, T_recv = Kdf2(chain_key, b'')
      # Also simulates memory zeroing for sensitive handshake material.
     N_send = 0
     N_recv = 0
-
-    # print("=== Transport Keys Finalized ===")
-    # print("T_send:", T_send)
-    # print("T_recv:", T_recv)
-    # print("N_send:", N_send)
-    # print("N_recv:", N_recv)
 
     # Return keys and counters for transport phase
     return T_send, T_recv, N_send, N_recv    
@@ -323,15 +272,11 @@ def send_transport_message(transport_msg: bytes):
         try:
             sock.settimeout(30)
             sock.sendto(transport_msg, SERVER_ADDR)
-            # print("✅ Transport message sent!")
         except Exception as e:
             print("❌ Failed to send transport message:", e)
 
 # create transport message to be sent 
 def create_transport_message(T_I_send: bytes, N_I_send: int, receiver_index: bytes, payload: bytes) -> tuple[bytes, int]:
-    # Pad payload P to nearest 16-byte boundary 
-    # padding_len = (16 - (len(payload) % 16)) % 16
-    #padded_payload = payload + b'\x00' * padding_len
     padded_payload = payload # padded (don't just append 0's as above)
 
     # Encrypt payload
@@ -375,16 +320,8 @@ def consume_transport_message(message: bytes, T_I_recv: bytes, N_I_recv: int, ha
         receiver_index = message[4:8]
         msg_counter = int.from_bytes(message[8:16], "little")
         encrypted_data = message[16:]
-
-        # print("Trying decryption with:")
-        # print("  Counter:", msg_counter)
-        # print("  Ciphertext:", encrypted_data)
-        # print("  Key:", T_I_recv)
         
         plaintext = AEAD_decrypt(T_I_recv, msg_counter, encrypted_data, aad=b'')
-        # print("🔓 Decrypting transport message...")
-        # print("Receiver Index:", receiver_index)
-        # print("Message Counter:", msg_counter)
 
         # AEAD decrypt with transport receive key
         plaintext = AEAD_decrypt(
@@ -482,4 +419,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
