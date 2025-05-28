@@ -9,6 +9,7 @@ class ResponseHandler:
         self.latest_response = None
         self.username = None
         self.ui_callbacks = ui_callbacks or {} # for UI displays
+        self.user_list_display_enabled = True 
         self.response_handlers = {
             22: self.handle_CONNECT_response,
             23: self.handle_DISCONNECT_response,
@@ -124,6 +125,9 @@ class ResponseHandler:
             asyncio.create_task(delayed_initial_lists())
 
             self.send_to_ui('self_event', f"Session {self.session} established.")
+            self.username = data.get('username', self.username)
+            if 'set_my_username' in self.ui_callbacks:
+                self.ui_callbacks['set_my_username'](self.username)
         else:
             self.send_to_ui("error", msg)
 
@@ -145,7 +149,8 @@ class ResponseHandler:
 
     def handle_PING_response(self, data):
         self.session = data['session']
-        self.send_to_ui('self_event', f"PING acknowledged by server (session {self.session})")
+        self.send_to_ui('server_log', f"PING acknowledged by server (session {self.session})")
+        # self.send_to_ui('self_event', f"PING acknowledged by server (session {self.session})")
         '''self.session = data['session']
         print(f"PING acknowledged by server (session {self.session})")'''
 
@@ -195,6 +200,7 @@ class ResponseHandler:
         message = f"Server is shutting down: {data.get('message')}"
         if 'shutdown' in self.ui_callbacks:
             self.ui_callbacks['shutdown'](message)
+            self.send_to_ui('server_log', message)
         else:
             self.send_to_ui('self_event', message)
         self.session = None
@@ -205,7 +211,8 @@ class ResponseHandler:
 
     def handle_SERVER_MESSAGE_response(self, data):
         message = f"Server message: {data.get('message')}"
-        self.send_to_ui('self_event', message) # broadcasts to all UIs
+        self.send_to_ui('server_log', message)
+        # self.send_to_ui('self_event', message) # broadcasts to all UIs
 
         '''print(f"Server message: {data.get('message')}")'''
         # print(message)
@@ -269,6 +276,8 @@ class ResponseHandler:
 
     def handle_SET_USERNAME_response(self, data):
         self.username = data.get('new_username', self.username)
+        if 'set_my_username' in self.ui_callbacks:
+            self.ui_callbacks['set_my_username'](self.username)
         message = f"Username changed: {data['old_username']} ➝ {data['new_username']}"
         self.send_to_ui('self_event', message)
 
