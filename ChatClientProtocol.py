@@ -42,7 +42,11 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.encrypted = encrypted
         self.ui_callback = ui_callback
 
-        ''' Wireguard states '''
+        ''' 
+        Wireguard states:
+        - send_key / recv_key are keys used for symmetric encryption/decryption handshake.
+        - N_send / N_recv are nonces using in the AEAD encryption.
+        '''
         self.send_key = None
         self.recv_key = None
         self.receiver_index = None

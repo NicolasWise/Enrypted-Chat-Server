@@ -81,7 +81,7 @@ class ResponseHandler:
         '''Return the appropraite method to process a given response type. '''
         handler = self.response_handlers.get(response_type)
         if handler:
-            '''Pass the data to the returned response handle method.'''
+            '''Parse the data to the correct handler method.'''
             handler(decoded)
         else:
             print("Unhandled response type", response_type, decoded)
