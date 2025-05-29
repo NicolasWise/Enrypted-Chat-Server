@@ -564,7 +564,7 @@ def flet_main(page: ft.Page):
         ft.Row([
             channel_dropdown,
             ft.ElevatedButton("Join", icon=ft.Icons.LOGIN, on_click=lambda e: join_selected_channel(), height=40),
-            ft.ElevatedButton("Info", icon=ft.Icons.INFO_OUTLINE, on_click=lambda e: show_channel_info(channel_name.value), height=40),
+            ft.ElevatedButton("Info", icon=ft.Icons.INFO_OUTLINE, on_click=lambda e: show_channel_info(channel_dropdown.value), height=40),
         ], spacing=10),
         ft.Row([
             channel_name,

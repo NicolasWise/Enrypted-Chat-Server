@@ -135,15 +135,15 @@ class ResponseHandler:
 
     def handle_PING_response(self, data):
         self.session = data['session']
-        self.send_to_ui('self_event', f"PING acknowledged by server (session {self.session})")
+        self.send_to_ui('server_log', f"PING acknowledged by server (session {self.session})")
         
 
     def handle_OK_response(self, data):
         if 'ok_acknowledged' in self.ui_callbacks:
             self.ui_callbacks['ok_acknowledged']()
-            self.send_to_ui('self_event', "Server successfully processed request")
+            self.send_to_ui('server_log', "Server successfully processed request")
         else:
-            self.send_to_ui('self_event', "Server successfully processed request")
+            self.send_to_ui('server_log', "Server successfully processed request")
 
 
 
@@ -154,7 +154,6 @@ class ResponseHandler:
             self.send_to_ui('shutdown', error_msg)
         else:
             self.send_to_ui('error', error_msg)
-        # self.send_to_ui('self_event', f"Error from server: {error_msg}", True)
         
     def handle_SERVER_SHUTDOWN_response(self, data):
         message = f"Server is shutting down: {data.get('message')}"
@@ -162,7 +161,7 @@ class ResponseHandler:
             self.ui_callbacks['shutdown'](message)
             self.send_to_ui('server_log', message)
         else:
-            self.send_to_ui('self_event', message)
+            self.send_to_ui('server_log', message)
         self.session = None
         
 
@@ -196,7 +195,6 @@ class ResponseHandler:
             if data.get('next_page'):
                 self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
 
-       
 
     def handle_CHANNEL_INFO_response(self, data):
         message = (f"Channel Info: {data['channel']} - {data['description']}\n"
