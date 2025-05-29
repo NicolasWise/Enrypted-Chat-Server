@@ -1,3 +1,10 @@
+'''
+Nicolas Wise
+University of Cape Town
+Computer Science, Honours, 2025
+
+Class responsible for the encoding and decoding of data.
+'''
 import msgpack
 
 class Codec:

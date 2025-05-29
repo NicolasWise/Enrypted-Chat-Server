@@ -1,5 +1,11 @@
 import random
-'''Class responsble for all possible messages from the client to the server.'''
+'''
+Nicolas Wise
+University of Cape Town
+Computer Science, Honours, 2025
+
+Class responsble for all possible messages from the client to the server.
+'''
 class MessageBuilder:
     def __init__(self):
         self.session = None
