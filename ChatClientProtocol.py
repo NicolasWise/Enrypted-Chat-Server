@@ -56,9 +56,6 @@ class ChatClientProtocol(asyncio.DatagramProtocol):
         self.handshake_hash = None
         self.N_send = 0
 
-    '''def set_encryption_true(self):
-        self.encrypted = True'''
-
     def connection_made(self, transport):
         ''' Initialise UDP socket '''
         self.transport = transport
