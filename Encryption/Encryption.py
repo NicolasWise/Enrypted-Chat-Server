@@ -14,7 +14,13 @@ import msgpack
 import random
 
 getcontext().prec = 30
+'''
+Kerry-Lynn Whyte
+University of Cape Town
+Computer Science, Honours, 2025
 
+Class responsble for encryption  - it handles the core cryptographic operations required for secure communication in the WireGuard-like protocol implementation. 
+'''
 
 # Functions
 
