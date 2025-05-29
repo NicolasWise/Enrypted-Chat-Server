@@ -11,12 +11,12 @@ from ChatClientProtocol import ping_loop
 from messages.ResponseHandler import ResponseHandler
 
 # UI Colours
-PRIMARY_BG = ft.Colors.BLUE_GREY_50
+PRIMARY_BG = ft.Colors.WHITE
 ACCENT_COLOR = ft.Colors.TEAL_200
 PANEL_SHADOW = ft.BoxShadow(
     spread_radius=1,
     blur_radius=10,
-    color=ft.Colors.BLUE_GREY_100,
+    color=ft.Colors.BLUE_GREY_50,
     offset=ft.Offset(0, 2)
 )
 
