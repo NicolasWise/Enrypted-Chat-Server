@@ -147,6 +147,19 @@ The UI is powered by a dictionary of categorized callback functions passed to th
 
 UI logic is run in an async-compatible loop that communicates with the backend via `ChatClientProtocol`, allowing real-time updates without blocking the interface.
 
+## How to Run
+
+### Prerequisites
+- Python 3.10 or higher
+- Install dependencies:
+```pip install flet msgpack cryptography pynacl ```
+
+### To run the Flet-based graphical interface: 
+```python UI.py```
+
+### For debugging without the UI use:
+```python ChatClientProtocol.py```
+
 ## Authors and acknowledgment
 Nicolas Wise - WSXNIC001
 Kerry Whyte - WHYKER001
