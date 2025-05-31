@@ -47,9 +47,9 @@ class ResponseHandler:
             37: self.handle_SERVER_SHUTDOWN_response,
         }
 
+
     def send_to_ui(self, category, message, broadcast=False):
         '''Generic method for displaying messages to all UIs'''
-        print(f"[UI_CALLBACK] {category} -> {message}")
         if broadcast:
             for cb in self.ui_callbacks.values():
                 cb(message)
@@ -57,6 +57,7 @@ class ResponseHandler:
             self.ui_callbacks[category](message)
         else:
             print(f"[{category.upper()}] {message}")
+
 
     def handle(self, data):
         '''Ensures data is decoded once and correctly handled'''
@@ -78,7 +79,6 @@ class ResponseHandler:
 
         response_type = decoded.get('response_type')
         response_handle = decoded.get('response_handle')
-        print(f"[DEBUG] Dispatching response_type {response_type} with data: {decoded}")
         '''Return the appropraite method to process a given response type. '''
         handler = self.response_handlers.get(response_type)
         if handler:
@@ -88,6 +88,7 @@ class ResponseHandler:
             print("Unhandled response type", response_type, decoded)
 
     '''The following methods define how each response from the server is handled.'''
+
 
     def handle_CONNECT_response(self, data):
         self.session = data['session']
@@ -133,18 +134,18 @@ class ResponseHandler:
         self.send_to_ui('shutdown', message)
         self.session = None
 
+
     def handle_PING_response(self, data):
         self.session = data['session']
-        self.send_to_ui('self_event', f"PING acknowledged by server (session {self.session})")
-        
+        self.send_to_ui('server_log', f"PING acknowledged by server (session {self.session})")
+
 
     def handle_OK_response(self, data):
         if 'ok_acknowledged' in self.ui_callbacks:
             self.ui_callbacks['ok_acknowledged']()
-            self.send_to_ui('self_event', "Server successfully processed request")
+            self.send_to_ui('server_log', "Server successfully processed request")
         else:
-            self.send_to_ui('self_event', "Server successfully processed request")
-
+            self.send_to_ui('server_log', "Server successfully processed request")
 
 
     def handle_ERROR_response(self,data):
@@ -154,25 +155,21 @@ class ResponseHandler:
             self.send_to_ui('shutdown', error_msg)
         else:
             self.send_to_ui('error', error_msg)
-        # self.send_to_ui('self_event', f"Error from server: {error_msg}", True)
         
+
     def handle_SERVER_SHUTDOWN_response(self, data):
         message = f"Server is shutting down: {data.get('message')}"
         if 'shutdown' in self.ui_callbacks:
             self.ui_callbacks['shutdown'](message)
             self.send_to_ui('server_log', message)
         else:
-            self.send_to_ui('self_event', message)
+            self.send_to_ui('server_log', message)
         self.session = None
         
 
     def handle_SERVER_MESSAGE_response(self, data):
         message = f"Server message: {data.get('message')}"
         self.send_to_ui('server_log', message)
-        # self.send_to_ui('self_event', message) # broadcasts to all UIs
-
-        '''print(f"Server message: {data.get('message')}")'''
-        # print(message)
 
 
     def handle_CHANNEL_CREATE_response(self, data):
@@ -182,7 +179,6 @@ class ResponseHandler:
             message = f"You created channel {data.get('channel')} - {data.get('description')}"
         self.send_to_ui('channel_event', message)
 
-       
 
     def handle_CHANNEL_LIST_response(self, data):
         channels = "\n".join(data['channels'])
@@ -196,14 +192,12 @@ class ResponseHandler:
             if data.get('next_page'):
                 self.send_to_ui('channel_event', "[TRIGGER_NEXT_CHANNEL_PAGE]")
 
-       
 
     def handle_CHANNEL_INFO_response(self, data):
         message = (f"Channel Info: {data['channel']} - {data['description']}\n"
                    f"Members: {', '.join(data['members'])}")
         self.send_to_ui('channel_event', message)
 
-       
 
     def handle_CHANNEL_JOIN_response(self, data):
         message = f"{data.get('username', 'Unknown')} joined {data.get('channel', 'Unknown')}"
@@ -215,7 +209,6 @@ class ResponseHandler:
         self.send_to_ui('channel_event', message)
 
        
-
     def handle_CHANNEL_MESSAGE_response(self, data):
         message = f"[{data['channel']}] {data['username']}: {data['message']}"
         self.send_to_ui('channel_event', message)
@@ -241,12 +234,11 @@ class ResponseHandler:
         message = f"DM from {data['from_username']}: {data['message']}"
         self.send_to_ui('user_event', message)
 
-        '''print(f"DM from {data['from_username']} {data['message']}")'''
 
     def handle_WHOAMI_response(self, data):
         message = f"🙋 You are: {data['username']}"
         self.send_to_ui('self_event', message)
-        '''print(f"WHOAMI You are: {data['username']}")'''
+
 
     def handle_WHOIS_response(self, data):
         lines = [
@@ -258,6 +250,3 @@ class ResponseHandler:
             lines.append(f"Wireguard Key: {data['wireguard_public_key']}")
         message = "\n".join(lines)
         self.send_to_ui('user_event', message)
-
-        
-    
