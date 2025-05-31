@@ -75,10 +75,12 @@ def flet_main(page: ft.Page):
         page.open(snack_bar)
         page.update()
 
+    # Updates once connected to the server
     def update_status(message):
         status_text.value = message
         page.update()
 
+    # For sending dms
     input_box = ft.TextField(label="Message", expand=True)
     send_button = ft.ElevatedButton(text="Send", disabled=True)
 
@@ -184,6 +186,7 @@ def flet_main(page: ft.Page):
             channel_chat_view.visible = True
             page.update()
 
+    # How channel messages are formatted
     def render_channel_message(sender, message, timestamp, is_self=False):
         return ft.Container(
             padding=ft.padding.symmetric(horizontal=5, vertical=2),
@@ -195,6 +198,7 @@ def flet_main(page: ft.Page):
             spacing=8)
         )
     
+    # Display channel info
     def show_channel_info(channel_name):
         output_list_channels_controls.controls.clear()
         protocol.send(protocol.builder.CHANNEL_INFO_request(channel_name))
@@ -212,10 +216,10 @@ def flet_main(page: ft.Page):
         page.close(banner)
         page.update()
 
+    # Sends WHO IS request
     def who_is_username():
         protocol.send(protocol.builder.WHOIS_request(userinfo_dropdown.value))
 
-    # CONTENT CALLBACKS
     # For displaying my username info
     def append_output_username(text):
         output_list_username.controls.append(ft.Text(text, selectable=True))
@@ -235,6 +239,7 @@ def flet_main(page: ft.Page):
                 dm_user_dropdown.options.append(ft.dropdown.Option(key=username, text=username))
         page.update()
 
+    # Populates dropdown for active channels
     def populate_active_channels(channel_list):
         if channel_list == "AUTO_REQUEST":
             protocol.send(protocol.builder.CHANNEL_LIST_request(offset=0))
@@ -258,8 +263,8 @@ def flet_main(page: ft.Page):
                 dm_histories[sender].controls.append(received_dm_bubble(sender, content.strip(), timestamp))
                 page.update()
 
-                # If user is NOT on the DM panel (index 3), show a SnackBar notifying of incoming DM
-                if nav_rail.selected_index != 3:
+                # If user is NOT on the DM panel (index 4), show a SnackBar notifying of incoming DM
+                if nav_rail.selected_index != 4:
                     snack_bar = ft.SnackBar(
                         content=ft.Text(f"📩 New DM from {sender}", color=ft.Colors.WHITE),
                         bgcolor=ft.Colors.TEAL_400,
@@ -270,7 +275,7 @@ def flet_main(page: ft.Page):
                     page.open(snack_bar) 
                     page.update()
             except Exception as e:
-                print("Failed to parse incoming DM:", e)
+                show_error_banner_async(f"Failed to parse incoming DM")
         elif text.startswith("User List") or text=="[TRIGGER_NEXT_USER_PAGE]" or text.startswith("WHOIS"):
             handle_user_list_update(text)
             page.update()
@@ -338,7 +343,6 @@ def flet_main(page: ft.Page):
             channel_offset += 10  # each page has 10 channels
             protocol.send(protocol.builder.CHANNEL_LIST_request(offset=channel_offset))
             return
-        print("CURRENT CHANNEL: " + current_channel)
         # Handle incoming chat messages
         if text.startswith("[") and "]" in text:
             try:
@@ -359,9 +363,9 @@ def flet_main(page: ft.Page):
                     page.update()
                 return
             except Exception as e:
-                print("Error parsing channel message:", e)
+                show_error_banner_async(f"Error parsing channel message: {e}", e)
                 return
-            
+        # Adds that you created channel  
         if text.startswith("You created channel"):
             line = text
             output_list_channels_messages.controls.append(
@@ -384,27 +388,30 @@ def flet_main(page: ft.Page):
                 output_list_channels_controls.controls.append(
                     ft.Text(line, weight="bold", color=ft.Colors.TEAL_700, selectable=True)
                 )
+            # Displays members in channel
             elif line.startswith("Members:"):
                 members = line.replace("Members: ", "").split(", ")
                 for member in members:
                     output_list_channels_controls.controls.append(
                         ft.Text(f"👤 {member}", color=ft.Colors.BLUE_GREY_700, selectable=True)
                     )
+            # Displays who has left/joined channel
             elif "joined" in line or "left" in line:
                 output_list_channels_messages.controls.append(
                     ft.Text(line, italic=True, color=ft.Colors.GREY_600, selectable=True)
                 )
-            else:
+            else: 
+                # Adds channel name to dropdown
                 channel_name_text = line.strip()
                 if not any(opt.key == channel_name_text for opt in channel_dropdown.options):
                     channel_dropdown.options.append(
                         ft.dropdown.Option(key=channel_name_text, text=channel_name_text)
                     )
-
         page.update()
 
+    # Sets username 
     def set_username():
-        nonlocal my_username
+        nonlocal my_username # uses global variable
         my_username = username_field.value
         protocol.send(protocol.builder.SET_USERNAME_request(my_username))
 
@@ -415,7 +422,7 @@ def flet_main(page: ft.Page):
     # Handles sending dms to users (if acknowledged a new chat with user starts else error displayed)
     def send_dm_to_selected():
         message = dm_input_field.value.strip()
-
+        # Prioritises dropdown user selected and then current tab selection
         # Priority 1: dropdown if a user is selected
         if dm_user_dropdown.value:
             target_user = dm_user_dropdown.value
@@ -426,14 +433,17 @@ def flet_main(page: ft.Page):
         else:
             target_user = None
 
+        # Sends dm request
         if target_user and message:
             pending_dm["to"] = target_user
             pending_dm["message"] = message
             pending_dm["acknowledged"] = False
             protocol.send(protocol.builder.USER_MESSAGE_request(target_user, message))
             dm_input_field.value = ""
+            dm_user_dropdown.value = None
             page.update()
 
+            # Waits for dm to be acknowledged if no OK response received user is notified 
             async def delayed_check():
                 await asyncio.sleep(2)
                 if not pending_dm["acknowledged"]:
@@ -532,6 +542,8 @@ def flet_main(page: ft.Page):
         shadow=PANEL_SHADOW,
         expand=True
     )
+
+    # Sending a channel message formatting
     def send_message(e=None):
         msg = input_box.value
         if msg:
@@ -544,13 +556,9 @@ def flet_main(page: ft.Page):
         input_box.value = ""
         page.update()
 
-    '''def update_channel_name(e):
-        channel_name.value = e.control.value'''
-
     channel_dropdown = ft.Dropdown(label="Available Channels", options=[], width=250, )
-                                   #on_change=update_channel_name)
 
-    # Build controls UI as a container for toggling
+    # Build controls UI as a container for toggling through channels
     channel_controls_container.content = ft.Column([
         ft.Text("Create / Join / Manage Channels", size=16, weight="bold"),
         ft.Row([
@@ -632,7 +640,6 @@ def flet_main(page: ft.Page):
             
             ft.Row([dm_user_dropdown], spacing=5),
             ft.Text("📥 Inbox", size=16, weight="w600"),
-            #ft.Divider(),
 
             ft.Container(
                 content=dm_tabs,
@@ -664,6 +671,7 @@ def flet_main(page: ft.Page):
         expand=True
     )
 
+    # Server activity panel
     server_activity_panel = ft.Container(
         content=ft.Column([
             ft.Text("🖥️ Server Activity", size=24, weight="bold"),
@@ -686,6 +694,7 @@ def flet_main(page: ft.Page):
 
     content_area = ft.Column(controls=[server_activity_panel], expand=True)
 
+    # Controls switching between panels
     def switch_panel(index):
         content_area.controls.clear()
         match index:
@@ -706,8 +715,6 @@ def flet_main(page: ft.Page):
             ft.NavigationRailDestination(icon=ft.Icons.GROUP, label="Users"),
             ft.NavigationRailDestination(icon=ft.Icons.CHAT, label="Channels"),
             ft.NavigationRailDestination(icon=ft.Icons.MAIL, label="DMs"),
-            
-            
         ],
         on_change=lambda e: switch_panel(e.control.selected_index),
         bgcolor=PRIMARY_BG,
@@ -777,7 +784,6 @@ def flet_main(page: ft.Page):
     page.dialog = shutdown_dialog
 
     def show_modal_shutdown_warning():
-        print("Shutdown dialog triggered")
         page.open(shutdown_dialog)
 
     def close_modal():
@@ -831,10 +837,10 @@ def flet_main(page: ft.Page):
         page.update()
 
         async def wait_and_request_user_list():
-            # Wait for both session AND a small delay to allow server-side readiness
+            # Wait for both session and a small delay to allow server-side readiness
             while not protocol.builder.session:
                 await asyncio.sleep(0.05)
-            await asyncio.sleep(1)  # Give handshake & server response setup some breathing room
+            await asyncio.sleep(1) 
             protocol.send(protocol.builder.USER_LIST_request(offset=0))
         
         page.run_task(wait_and_request_user_list)
@@ -852,9 +858,9 @@ def flet_main(page: ft.Page):
             'welcome': lambda msg: show_welcome_toast(msg), # Display welcome message
             'status': lambda msg: update_status(msg), # Display status
             'ok_acknowledged': mark_dm_acknowledged, # For when dms sent receive ok from server
-            'channel_list': populate_active_channels,
-            'set_my_username': set_my_username_handler,
-            'server_log': lambda msg: server_activity_list.controls.append(ft.Text(msg, selectable=True)) or page.update(),
+            'channel_list': populate_active_channels, # Populates active channels dropdown
+            'set_my_username': set_my_username_handler, # Sets username for the sessions
+            'server_log': lambda msg: server_activity_list.controls.append(ft.Text(msg, selectable=True)) or page.update(), # Adds all server messages
         }, 
     )
 
